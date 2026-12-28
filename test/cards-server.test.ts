@@ -84,7 +84,7 @@ test("an agent makes a card, a person uses it, and both have the same data", { t
 }));
 
 test("kept, it is no longer the session's, whose agent may still change it, and it outlives the session", { timeout: 25_000 }, () => world([
-	runs(`const made = await card.make({ source: ${TODOS} }); store("card", made.card); return made;`), "one",
+	runs(`const made = await card.make({ source: ${TODOS}, ops: [] }); store("card", made.card); return made;`), "one",
 	runs(`return await card.change({ card: load('card'), ops: [{ op: "add", list: "todos", id: "later", fields: { name: "后来" } }] });`), "two",
 	runs(`return await card.edit({ card: load('card'), edits: [{ old: "这周的待办", new: "一直留着" }] });`), "three",
 ], async (it) => {

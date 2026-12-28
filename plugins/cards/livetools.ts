@@ -81,7 +81,7 @@ export function liveTools(host: any): void {
 				defineTool({
 					name: "make",
 					description: `Makes a live card in your session, or in a place (${WORKSPACE_FROM}), with its first data in \`ops\`. Answers \`{ card, version }\`. ${MAKER_NOTE}`,
-					parameters: obj({ workspace: opt(WorkspaceId), source: Source, ops: opt(Ops) }),
+					parameters: obj({ workspace: opt(WorkspaceId), source: Source, ops: opt(arr(Op, { max: MOST.perCall })) }),
 					structuredOutputSchema: obj({ card: CardId, version: unknown() }),
 					subject: about,
 					execute: async ({ workspace, source, ops }, _api, context) => {
@@ -89,7 +89,7 @@ export function liveTools(host: any): void {
 						const card = await chord((ctx) => makeAsAgents(here, workspace, LiveCard, { name: definition.title, input: {} }, ctx), context);
 						const { version } = await using(card, "write", async (ref, ctx) => {
 							const done = await ref.writeVersion(definition, ctx);
-							if (ops !== undefined) await ref.apply({ ops }, ctx);
+							if (ops !== undefined && ops.length > 0) await ref.apply({ ops }, ctx);
 							return done;
 						}, context) as { version: number };
 						return answered({ card, version });
