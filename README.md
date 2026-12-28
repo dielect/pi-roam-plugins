@@ -5,6 +5,7 @@
 | 插件 | 做什么 |
 | --- | --- |
 | [`plugins/companion`](plugins/companion) | 把 [E2B](https://e2b.dev) 云沙盒当作一台机器，让会话在里面工作 |
+| [`plugins/whiteboard`](plugins/whiteboard) | 白板：agent 用图形、箭头、文字和手绘笔迹画图，手机上原生显示。和 Pi Roam 自带的画板是两样东西 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
 
@@ -23,6 +24,16 @@
 - 有人开着里面的文件夹也照样休眠。
 - 沙盒只属于开它的那个会话：不能手动添加，不能给别的会话用，失效后也不能在原会话里换新的。
 - 删掉会话，E2B 上的沙盒一起删；归档不删。
+
+## 白板
+
+- agent 用六个工具画：`make` 建一块，`flow` 画流程图（只说有哪些节点、谁连谁，位置由插件排），`draw` 画图形、线、文字、笔迹、图片，`change` 改，`erase` 擦，`look` 看。
+- 每次画完都会告诉 agent 哪里有问题：互相压住、字放不下、画出边、箭头穿过别的东西、字太小。
+- 一次调用要么全部生效，要么全部不动；同样的内容再发一次不会多画。
+- 板上只存颜色的名字，日间和夜间各是什么颜色由 App 决定。
+- 有人在 App 里开着时，`look` 会带上手机上的画面。画面只在内存里，不落盘。
+- 只有 App 能画出来；Pi Roam 网页上只列出板上的文字。
+- 能看会话的人能看白板，能在会话里发消息的人能改。删掉会话，白板一起删。
 
 ## 安装
 
@@ -59,9 +70,11 @@ npm test                                # 对着本机的假 E2B，不要密钥
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。白板的 `contract.ts` 对应 App 的 `bridge/whiteboard.ts` 和 `RoamCore/Whiteboard.swift`。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改。
+`plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
+
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；白板的是 `plugin.json` 和 `contract.ts`。
 
 ## 许可证
 
