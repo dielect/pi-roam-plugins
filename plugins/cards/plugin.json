@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.cards",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Answer cards",
 	"description": "Agents draw figures, charts and tables as native cards in their answers, in the iPhone app.",
 	"icon": "monitoring",

@@ -2,6 +2,7 @@ import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { type CodeModeTool, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { asCard } from "./card.ts";
 import { Card, CardsKind, SHOW, SWITCHES } from "./contract.ts";
+import { liveTools } from "./livetools.ts";
 
 /** Direct, so its arguments reach the app as the model writes them: a script's would come at once, at its end. */
 const show = defineTool({
@@ -24,8 +25,9 @@ const show = defineTool({
 	execute: async () => ({ output: [{ type: "text", text: "The card is shown." }] }),
 });
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
 	// The switches are typed for tools behind code mode alone, though the harness gives a direct one the same way.
 	switchedTools(self, CardsKind, [show as unknown as CodeModeTool]);
 	switchesTools(self, CardsKind, { description: "Whether agents here draw answer cards.", names: SWITCHES, seed: "Answer cards" });
+	liveTools(host);
 });

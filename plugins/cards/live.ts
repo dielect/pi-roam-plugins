@@ -1,0 +1,118 @@
+// A card that is used, not only read: its definition, which an agent writes, and its data, which people and agents share.
+import {
+	type Address, arr, bool, editor, EpochMs, type IdOf, int, lit, listOf, map, method, nullable, num, obj, oneOf, opt, participant, Server, type Static, str, union, unknown, viewer,
+} from "@earendil-works/pi-roam/v1";
+import { messages } from "./messages.ts";
+import { cards } from "./plugin.ts";
+
+export type { Address };
+export const MOST = { source: 256 * 1024, rows: 5000, bytes: 1024 * 1024, perCall: 500, components: 3000, versions: 50, text: 4000, picture: 400 * 1024 };
+
+/** Names an action, with what it is given; a control adds what the person chose. */
+const Tap = arr(unknown(), { min: 1, max: 6 });
+const Words = str({ max: 4000 }), Short = str({ max: 200 }), Tone = oneOf("plain", "good", "warn", "bad", "quiet"), Name = str({ min: 1, max: 60 });
+const Symbol = str({ min: 1, max: 60 }), Children = opt(arr(unknown(), { max: 2000 })), Key = opt(union([str({ max: 200 }), num()]));
+const part = <F extends object>(name: string, fields: F) => obj({ component: lit(name), key: Key, ...fields } as never) as any;
+/** Moves on by itself for as long as it is said; what comes, goes and changes moves anyway. */
+const Motion = opt(oneOf("pulse", "bounce", "spin", "breathe"));
+/** Either `tap`, an action that gets the new value last, or `set`, the name of something `local` that becomes it. */
+const BOUND = { tap: opt(Tap), set: opt(Name) };
+
+/** All a card is built of. The app draws each with the system's own; how it looks by day and night is the app's alone. */
+export const COMPONENTS: Readonly<Record<string, any>> = {
+	Card: part("Card", { children: Children }),
+	Stack: part("Stack", { across: opt(bool()), align: opt(oneOf("leading", "center", "trailing")), children: Children }),
+	Grid: part("Grid", { columns: int({ min: 1, max: 6 }), children: Children }),
+	Section: part("Section", { title: opt(Short), note: opt(Short), children: Children }),
+	Bar: part("Bar", { children: Children }),
+	Divider: part("Divider", {}),
+	Text: part("Text", { text: Words, style: opt(oneOf("body", "title", "note", "display", "code")), tone: opt(Tone), align: opt(oneOf("leading", "center", "trailing")) }),
+	Icon: part("Icon", { name: Symbol, size: opt(oneOf("small", "medium", "large")), tone: opt(Tone), motion: Motion }),
+	Badge: part("Badge", { text: Short, tone: opt(Tone), motion: Motion }),
+	Stats: part("Stats", { items: arr(obj({ label: Short, value: Short, change: opt(Short), tone: opt(Tone) }), { min: 1, max: 4 }) }),
+	Chart: part("Chart", { label: opt(Short), kind: opt(oneOf("line", "bar")), points: arr(obj({ x: str({ max: 20 }), y: num() }), { max: 200 }), limit: opt(num()) }),
+	Table: part("Table", { columns: arr(Short, { min: 1, max: 6 }), rows: arr(arr(Short, { min: 1, max: 6 }), { max: 200 }) }),
+	Gauge: part("Gauge", { value: num(), min: opt(num()), max: opt(num()), label: opt(Short), tone: opt(Tone) }),
+	Progress: part("Progress", { value: opt(num({ min: 0, max: 1 })), label: opt(Short) }),
+	Button: part("Button", { title: Short, icon: opt(Symbol), style: opt(oneOf("plain", "glass", "prominent")), tone: opt(oneOf("plain", "bad")), on: opt(bool()), disabled: opt(bool()), tap: Tap }),
+	Toggle: part("Toggle", { title: Short, note: opt(Short), icon: opt(Symbol), value: bool(), disabled: opt(bool()), ...BOUND }),
+	Slider: part("Slider", { title: opt(Short), value: num(), min: num(), max: num(), step: opt(num()), unit: opt(str({ max: 20 })), ...BOUND }),
+	Stepper: part("Stepper", { title: Short, value: num(), min: opt(num()), max: opt(num()), step: opt(num()), unit: opt(str({ max: 20 })), ...BOUND }),
+	Segments: part("Segments", { value: Short, options: arr(Short, { min: 2, max: 5 }), ...BOUND }),
+	Menu: part("Menu", { title: Short, value: opt(Short), options: arr(Short, { min: 1, max: 50 }), ...BOUND }),
+	Field: part("Field", { title: opt(Short), value: Words, hint: opt(Short), kind: opt(oneOf("text", "number", "long")), set: Name, submit: opt(Tap) }),
+	DatePicker: part("DatePicker", { title: Short, value: str({ max: 40 }), time: opt(bool()), ...BOUND }),
+	List: part("List", { empty: opt(Short), move: opt(Name), children: Children }),
+	Row: part("Row", { key: union([str({ min: 1, max: 200 }), num()]), title: Words, note: opt(Short), detail: opt(Short), icon: opt(Symbol), tone: opt(Tone), check: opt(bool()), tap: opt(Tap), remove: opt(Tap) }),
+};
+
+// MARK: Its data
+
+export const Type = oneOf("text", "number", "bool", "date");
+export type Type = Static<typeof Type>;
+/** `lists`: the fields of a row, by name. `values`: single ones, and what they are at first. */
+export const Data = obj({ lists: opt(map(map(Type))), values: opt(map(obj({ type: Type, start: unknown() }))) });
+export type Data = Static<typeof Data>;
+const RowId = str({ min: 1, max: 80 }), Fields = map(unknown());
+export const Op = union([
+	obj({ op: lit("add"), list: Name, id: RowId, fields: Fields }),
+	obj({ op: lit("set"), list: Name, id: RowId, fields: Fields }),
+	obj({ op: lit("delete"), list: Name, id: RowId }),
+	/** `before`: the row it comes to stand above; null: the end. */
+	obj({ op: lit("move"), list: Name, id: RowId, before: nullable(RowId) }),
+	obj({ op: lit("value"), name: Name, value: unknown() }),
+]);
+export type Op = Static<typeof Op>;
+export const Row = obj({ list: Name, id: RowId, at: int(), fields: Fields });
+export type Row = Static<typeof Row>;
+export const Value = obj({ name: Name, value: unknown() });
+export type Value = Static<typeof Value>;
+
+export const About = obj({ version: int(), rev: int(), title: str(), icon: str(), source: str(), data: Data });
+export type About = Static<typeof About>;
+export const Definition = obj({ source: str({ min: 1, max: MOST.source }), title: str({ min: 1, max: 60 }), icon: str({ max: 60 }), data: Data });
+export type Definition = Static<typeof Definition>;
+/** What went wrong with a version where somebody used it. */
+export const Fault = obj({ version: int(), text: str({ max: 1000 }) });
+export type Fault = Static<typeof Fault>;
+export const Picture = obj({ rev: int(), png: str({ max: Math.ceil(MOST.picture / 3) * 4 }), dark: bool() });
+export type Picture = Static<typeof Picture>;
+
+export const LiveCard = cards.thing("card", {
+	version: 1,
+	make: { atLeast: editor },
+	state: {
+		/** Version 0: not written yet. */
+		about: About,
+		/** In their order within each list. */
+		rows: listOf(Row),
+		values: listOf(Value),
+	},
+	methods: {
+		/** The next version. What is there of the data stays. */
+		writeVersion: method(Definition, obj({ version: int() })),
+		/** All of them, or none. Again is not twice. */
+		apply: method(obj({ ops: arr(Op, { min: 1, max: MOST.perCall }) }), obj({ rev: int() })),
+		readAll: method(undefined, obj({ about: About, rows: arr(Row), values: arr(Value) })),
+		versions: method(undefined, arr(obj({ version: int(), title: str(), at: EpochMs }))),
+		/** Back to how it was written then, as a version of its own; the data stays. */
+		restore: method(obj({ version: int() }), obj({ version: int() })),
+		report: method(Fault, bool()),
+		faults: method(undefined, arr(Fault)),
+		seen: method(Picture, bool()),
+		picture: method(undefined, nullable(Picture)),
+	},
+	ticks: {
+		read: { label: messages.message("tickRead"), gives: ["about", "rows", "values", "readAll", "versions", "faults", "picture"], atLeast: viewer },
+		use: { label: messages.message("tickUse"), gives: ["read", "apply", "report", "seen"], atLeast: participant },
+		write: { label: messages.message("tickWrite"), gives: ["use", "writeVersion", "restore"], atLeast: participant },
+	},
+	input: obj({}),
+});
+export const LiveCardView = cards.view("card");
+export type CardId = IdOf<typeof LiveCard>;
+export const CardId = str<CardId>();
+
+/** Which version runs, so the app knows what it can ask of it. For people alone. */
+export const VERSION = "0.2.0";
+export const AboutCards = cards.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
