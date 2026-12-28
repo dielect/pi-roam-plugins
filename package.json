@@ -1,7 +1,8 @@
 {
-	"name": "pi-roam-companion",
+	"name": "pi-roam-plugins",
 	"private": true,
 	"description": "Plugins for Pi Roam that go with an iPhone app.",
+	"license": "MIT",
 	"type": "module",
 	"chord": {
 		"plugins": ["plugins/*"]

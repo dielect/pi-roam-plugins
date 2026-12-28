@@ -1,4 +1,4 @@
-# pi-roam-companion
+# pi-roam-plugins
 
 [Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) 的插件，给一个自用的 iOS 界面配套，不是官方插件。
 
@@ -20,7 +20,7 @@
 需要 Pi Roam **1.12.0**，由 owner 在它所在的电脑上运行：
 
 ```sh
-pi-roam plugin install git:github.com/dielect/pi-roam-companion
+pi-roam plugin install git:github.com/dielect/pi-roam-plugins
 ```
 
 插件在服务器上运行，能读到这台 Pi Roam 的全部数据，装之前请自己看过代码。更新用 `pi-roam plugin update`，不会自动安装新版；新版不支持当前的 Pi Roam 时，更新会被拒绝，旧版继续运行。
@@ -34,3 +34,7 @@ pi-roam plugin install git:github.com/dielect/pi-roam-companion
 还在开发。在 App 里填密钥、一步开沙盒会话、休眠 30 天自动删除都还没做。
 
 发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改。
+
+## 许可证
+
+[MIT](LICENSE)
