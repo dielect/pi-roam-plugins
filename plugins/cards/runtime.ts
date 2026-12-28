@@ -56,6 +56,7 @@ function runtime(names: readonly string[]) {
 				ops.push({ op: "move", list: name, id, before: to < 0 ? null : before });
 			},
 			all: () => freeze(copy(all)),
+			now: all,
 		};
 	};
 	const state = (given: any) => ({ lists: { ...given.lists }, values: { ...given.values }, local: { ...copy(made.local ?? {}), ...given.local }, now: given.now });
@@ -71,13 +72,15 @@ function runtime(names: readonly string[]) {
 			const now = state(given), ops: any[] = [];
 			doing = { asks: [], seed };
 			try {
+				const lists = Object.fromEntries(Object.keys(made.data?.lists ?? {}).map((list) => [list, rowsOf(list, now.lists[list] ?? [], ops)])), values = copy(now.values);
 				action({
-					lists: Object.fromEntries(Object.keys(made.data?.lists ?? {}).map((list) => [list, rowsOf(list, now.lists[list] ?? [], ops)])),
-					values: new Proxy(copy(now.values), { set: (to, key, value) => { to[key] = value; ops.push({ op: "value", name: key, value: copy(value) }); return true; } }),
+					lists: Object.fromEntries(Object.entries(lists).map(([list, { now: _, ...hands }]) => [list, hands])),
+					values: new Proxy(values, { set: (to, key, value) => { to[key] = value; ops.push({ op: "value", name: key, value: copy(value) }); return true; } }),
 					local: now.local,
 					now: now.now,
 				}, ...args);
-				return copy({ ops, local: now.local, asks: doing.asks });
+				// How all of it is then, to show at once.
+				return copy({ ops, local: now.local, asks: doing.asks, lists: Object.fromEntries(Object.entries(lists).map(([list, { now }]) => [list, now])), values });
 			} finally {
 				doing = undefined;
 			}
