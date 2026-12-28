@@ -5,6 +5,7 @@
 | 插件 | 做什么 |
 | --- | --- |
 | [`plugins/companion`](plugins/companion) | 把 [E2B](https://e2b.dev) 云沙盒当作一台机器，让会话在里面工作 |
+| [`plugins/cards`](plugins/cards) | 让 agent 在回答里画卡片：指标、图表、表格和短文字，由 App 用原生界面显示 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
 
@@ -23,6 +24,14 @@
 - 有人开着里面的文件夹也照样休眠。
 - 沙盒只属于开它的那个会话：不能手动添加，不能给别的会话用，失效后也不能在原会话里换新的。
 - 删掉会话，E2B 上的沙盒一起删；归档不删。
+
+## 回答卡片
+
+给模型一个工具 `shanhai__cards__tools__show`。参数是 A2UI 那种平铺的组件表：第一项是 `root`（`Card`），其余是 `Text`、`Stats`、`Chart`、`Table`，各有数量和长度上限，写在 `contract.ts` 的 `PARTS`。插件只检查参数，不画图；画由 App 做，不认识的组件会跳过。
+
+它是直接工具，不经过脚本，所以模型一边写参数，App 就能一边画。代价是工具说明会跟着每次请求发给模型，占一点 token。
+
+不想要时，在 App 的“设置 › 插件”里关掉，或者在 Pi Roam 网页的 Settings › Agent tools 里按项目、按会话关。关掉以后，从下一次请求起模型就看不到这个工具；以前的卡片还在。
 
 ## 安装
 
@@ -59,9 +68,9 @@ npm test                                # 对着本机的假 E2B，不要密钥
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。`plugins/cards/contract.ts` 的组件和工具名是给 App 的 `bridge/card.ts` 用的，也要两边一起改。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改。
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/cards/` 只改 `plugin.json`。
 
 ## 许可证
 
