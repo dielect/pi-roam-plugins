@@ -64,8 +64,10 @@ const roomIn = (shape: string, w: number) => Math.max(1, w * (["ellipse", "diamo
 
 // MARK: What an agent draws, and back
 
+/** Boards are drawn by hand, unless an agent asks for a neat one. */
+const HAND = true;
 const lookOf = (item: { color?: string; fill?: Look["fill"]; width?: number; opacity?: number; dashed?: boolean; hand?: boolean }, width = 1.6): Look => ({
-	color: item.color ?? "ink", fill: item.fill ?? "none", width: item.width ?? width, opacity: item.opacity ?? 1, dashed: item.dashed ?? false, hand: item.hand ?? false,
+	color: item.color ?? "ink", fill: item.fill ?? "none", width: item.width ?? width, opacity: item.opacity ?? 1, dashed: item.dashed ?? false, hand: item.hand ?? HAND,
 });
 const given = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
 const NOWHERE: Box = { x: 0, y: 0, w: 0, h: 0 };
@@ -90,7 +92,7 @@ function elementOf(item: Item, id: string): Placed {
 		case "text": {
 			const { x, y, w, text, size = 16, bold, near, side } = item;
 			if (near === undefined && (x === undefined || y === undefined)) throw no(`text "${id}" needs x and y, or \`near\` with the id it stands beside`);
-			const most = w ?? Math.max(60, RIGHT - (x ?? EDGE)), its = sizeOf(text, size, most, { hand: item.hand, bold });
+			const most = w ?? Math.max(60, RIGHT - (x ?? EDGE)), its = sizeOf(text, size, most, { hand: item.hand ?? HAND, bold });
 			return { ...plain, x: x ?? 0, y: y ?? 0, w: w ?? its.w, h: its.h, look: lookOf(item), body: given({ kind: "text", text, size, bold, wrap: w, near, side: near === undefined ? undefined : side }) };
 		}
 		case "stroke": {
@@ -114,7 +116,7 @@ export const shownAddress = (url: string) => url.replace(/^https:\/\/(www\.)?/, 
 export function itemOf({ id, x, y, w, h, rotation, look, body }: Placed): Item {
 	const box = { x, y, w, h }, { color, width, opacity, dashed, fill, hand } = look;
 	const at = (point: readonly number[]) => outOf(box, point).map(round);
-	const drawn = given({ id, color: color === "ink" ? undefined : color, opacity: opacity === 1 ? undefined : opacity, hand: hand || undefined, dashed: dashed || undefined, rotation: rotation === 0 ? undefined : rotation });
+	const drawn = given({ id, color: color === "ink" ? undefined : color, opacity: opacity === 1 ? undefined : opacity, hand: hand === HAND ? undefined : hand, dashed: dashed || undefined, rotation: rotation === 0 ? undefined : rotation });
 	const { hand: _hand, dashed: _dashed, ...plain } = drawn, { rotation: _rotation, ...straight } = drawn, thick = (usual: number) => (width === usual ? {} : { width });
 	switch (body.kind) {
 		case "shape": return given({ ...drawn, ...thick(1.6), fill: fill === "none" ? undefined : fill, ...(body.around === undefined ? box : {}), ...body });
@@ -311,7 +313,7 @@ function wired(one: Placed, route: readonly Point[]): Placed {
 	const body = one.body as Extract<Placed["body"], { kind: "connect" }>, points = route.map(([x, y]) => [round(x), round(y)]);
 	if (body.text === undefined) return { ...one, ...boxed(spanned(route)), body: { ...given({ ...body, label: undefined }), route: points } };
 	const stretch = route.slice(1).map((to, at) => [route[at]!, to] as const).reduce((a, b) => (length(...b) > length(...a) + 1 ? b : a));
-	const its = sizeOf(body.text, LABEL, 120), w = its.w + 8, h = its.h + 2;
+	const its = sizeOf(body.text, LABEL, 120, one.look), w = its.w + 8, h = its.h + 2;
 	const x = Math.max(2, Math.min(WIDTH - 2 - w, (stretch[0][0] + stretch[1][0]) / 2 - w / 2)), label = boxed({ x, y: (stretch[0][1] + stretch[1][1]) / 2 - h / 2, w, h });
 	return { ...one, ...boxed(around([spanned(route), label])), body: { ...body, route: points, label: [label.x, label.y, label.w, label.h] } };
 }
@@ -379,12 +381,12 @@ function chartOf(chart: Flow, edges: Edges, top: number): Placed[] {
 		}
 	}
 
-	const loops = edges.filter(({ from, to }) => backs.has(key(from, to)) || from === to), labels = loops.map(({ text }) => (text === undefined ? 0 : down ? sizeOf(text, LABEL, 120).w + 8 : LABEL * LINE + 2));
+	const loops = edges.filter(({ from, to }) => backs.has(key(from, to)) || from === to), labels = loops.map(({ text, hand = HAND }) => (text === undefined ? 0 : down ? sizeOf(text, LABEL, 120, { hand }).w + 8 : LABEL * (hand ? HANDS : LINE) + 2));
 	const lane = (at: number) => 14 + labels.slice(0, at).reduce((sum, w) => sum + Math.max(12, w / 2 + 6), 0) + labels[at]! / 2;
 	const aside = loops.length === 0 || !down ? 0 : lane(loops.length - 1) + labels.at(-1)! / 2;
 	const room = WIDTH - 2 * EDGE - aside, centre = EDGE + room / 2;
 	const GAP = 20, PASS = 14, tall = (node: Flow["nodes"][number], w: number) => {
-		const shape = node.shape ?? "rounded", its = sizeOf(node.text, 15, roomIn(shape, w), { hand: node.hand });
+		const shape = node.shape ?? "rounded", its = sizeOf(node.text, 15, roomIn(shape, w), { hand: node.hand ?? HAND });
 		return Math.max(46, shape === "diamond" ? its.h * 1.5 + 26 : shape === "ellipse" ? its.h * 1.35 + 14 : its.h + 22);
 	};
 	const boxes = new Map<string, Box>();
