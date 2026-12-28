@@ -1,0 +1,9 @@
+{
+	"name": "shanhai-companion",
+	"private": true,
+	"description": "What the iPhone app brings to this Pi.",
+	"type": "module",
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "1.12.0"
+	}
+}
