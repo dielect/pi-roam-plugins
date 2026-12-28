@@ -11,6 +11,10 @@ export const About = companion.remote("about", {
 	methods: { version: method(obj({}), str()) },
 });
 
+/** How much a sandbox has of processors and memory, chosen as it is made and never changed: see `TEMPLATES`. */
+export const Size = oneOf("standard", "large");
+export type Size = Static<typeof Size>;
+
 /**
  * What keeps a sandbox from being used until a person does something about it. `gone`: E2B no longer has it, and what was in
  * it is lost. `other-key`: the key there is now doesn't find it, as one of another account doesn't; it may be deleted too.
@@ -28,6 +32,8 @@ export const Sandbox = companion.thing("sandbox", {
 	state: {
 		/** As far as E2B was asked. All but `gone` ends by itself once the key is right. */
 		trouble: Trouble,
+		/** "other": made from something `TEMPLATES` no longer has. */
+		size: oneOf("standard", "large", "other"),
 		/**
 		 * What came of its last wake, and "none" before the first and after a restart. `waking` only while E2B wakes one that did
 		 * sleep; one that runs already changes nothing here. Who needs it is not said: Pi Roam itself goes there before an agent
@@ -43,8 +49,7 @@ export const Sandbox = companion.thing("sandbox", {
 	},
 	// Who may write in the session may wake what works for it.
 	ticks: { wake: { label: messages.message("tickWake"), for: "people", gives: ["wakeNow"], atLeast: participant } },
-	/** `template`: what it is made from; E2B's own `base` without one. */
-	input: obj({ template: opt(str({ min: 1, max: 200 })) }),
+	input: obj({ size: Size }),
 });
 export type SandboxId = IdOf<typeof Sandbox>;
 export const SandboxId = str<SandboxId>();
@@ -103,7 +108,7 @@ export const Starts = companion.remote("starts", {
 		 * through a restart; the same `requestId` again answers the same session. What fails leaves nothing behind.
 		 */
 		start: method(
-			obj({ place: WorkspaceId, requestId: str({ min: 1, max: 100 }), name: str({ min: 1, max: 200 }), text: str({ min: 1, max: 1_000_000 }), model: opt(unknown()) }),
+			obj({ place: WorkspaceId, requestId: str({ min: 1, max: 100 }), name: str({ min: 1, max: 200 }), text: str({ min: 1, max: 1_000_000 }), model: opt(unknown()), size: Size }),
 			obj({ session: WorkspaceId }),
 		),
 		/**

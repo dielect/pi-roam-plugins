@@ -10,7 +10,7 @@ import { piEnvDaemons } from "@earendil-works/pi-roam/v1/server";
 
 /** Keys of one account are alike up to the first "-". */
 const accountOf = (key: string) => key.split("-")[0]!;
-type Box = { id: string; account: string; metadata: Record<string, string>; kept: number; token: string; home: string; ends: number; asleep: boolean; files: Map<string, string>; running: Map<number, { child: ChildProcess; said: Buffer; streams: Set<ServerResponse> }> };
+type Box = { id: string; template: string; account: string; metadata: Record<string, string>; kept: number; token: string; home: string; ends: number; asleep: boolean; files: Map<string, string>; running: Map<number, { child: ChildProcess; said: Buffer; streams: Set<ServerResponse> }> };
 
 /** Its address, the requests as they came, its sandboxes, and the keys it takes, which may change. */
 export async function standIn(folder: string, ...keys: string[]) {
@@ -58,14 +58,14 @@ export async function standIn(folder: string, ...keys: string[]) {
 			asked.push(at);
 			const key = String(request.headers["x-api-key"]);
 			if (!keys.includes(key)) return say(401, { code: 401, message: "Invalid API key" });
-			const target = (box: Box) => ({ sandboxID: box.id, templateID: "base", envdVersion: "0", envdAccessToken: box.token });
+			const target = (box: Box) => ({ sandboxID: box.id, templateID: box.template, envdVersion: "0", envdAccessToken: box.token });
 			if (at === "GET /v2/sandboxes") return say(200, [...boxes.values()].filter((box) => box.account === accountOf(key) && [...new URLSearchParams(url.searchParams.get("metadata") ?? "")].every(([name, value]) => box.metadata[name] === value)).map(target));
 			if (at === "POST /v2/sandboxes") {
 				await next.waits;
 				if (next.refuses) return say(429, { code: 429, message: "you have reached the maximum number of concurrent sandboxes" });
-				const id = `box${++made}`, { timeout, autoPause, pausedRetentionSeconds: kept, metadata = {} } = JSON.parse(body.toString());
+				const id = `box${++made}`, { timeout, autoPause, pausedRetentionSeconds: kept, metadata = {}, templateID } = JSON.parse(body.toString());
 				if (autoPause !== true) return say(400, { message: "it would be lost when its time is up" });
-				const box: Box = { id, account: accountOf(key), kept, metadata, token: `token-${id}`, home: join(folder, id), ends: Date.now() + timeout * 1000, asleep: false, files: new Map(), running: new Map() };
+				const box: Box = { id, template: templateID, account: accountOf(key), kept, metadata, token: `token-${id}`, home: join(folder, id), ends: Date.now() + timeout * 1000, asleep: false, files: new Map(), running: new Map() };
 				await mkdir(box.home, { recursive: true });
 				boxes.set(id, box);
 				return say(201, target(box));

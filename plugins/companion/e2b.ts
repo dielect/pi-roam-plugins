@@ -16,6 +16,12 @@ export type Daemon = { readonly sha256: string; readonly version: string | undef
 export const PACE = { idle: 300, letsGo: 240, again: 60, checks: 15 };
 /** In seconds: E2B deletes a sandbox that slept for this long without waking once. */
 const KEPT = 30 * 24 * 60 * 60;
+/**
+ * What a sandbox of each size is made from: public templates that E2B keeps, so an account needs none of its own. E2B fixes the
+ * size with the template. 2 processors with 4 GB and 4 with 8 GB, which the app says in its own words; what else is in them
+ * (each its own agent program) is not used.
+ */
+export const TEMPLATES = { standard: "opencode", large: "mcp-gateway" } as const;
 const API = "https://api.e2b.app";
 const PORT = "49983";
 

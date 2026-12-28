@@ -1,16 +1,16 @@
 // Sessions made with a sandbox in them. The caller is asked once whether they may; everything after that is the server's
 // own work in their name, each step written down, so that it goes on without them and through a restart.
-import { allow, type Context, constant, type Ctx, deny, eq, epochOf, type FacetHost, forbidden, idOf, int, isChordError, json, method, obj, oneOf, opt, PersonId, type PiRoamPrincipal, query, str, ThingsList, unknown, until, Workspace, WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { allow, type Context, constant, type Ctx, deny, epochOf, evolveTable, type FacetHost, forbidden, idOf, int, isChordError, json, method, obj, oneOf, opt, PersonId, type PiRoamPrincipal, query, str, ThingsList, unknown, until, Workspace, WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { machineHome } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Sandbox, type SandboxId, Starts } from "./contract.ts";
+import { Sandbox, type SandboxId, Size, Starts } from "./contract.ts";
 import { Keeper, noKey } from "./keeper.ts";
 import { companion } from "./plugin.ts";
 
 /** One start: `session` "" until it is made. From `sending` on the message may have arrived, and nothing is taken back. */
-const Begun = companion.table("begun", {
+const Begun1 = companion.table("begun", {
 	version: 1,
 	columns: {
 		id: str(), person: PersonId, called: str(), place: WorkspaceId, name: str(), text: str(), model: json(unknown(), { version: 1 }),
@@ -18,12 +18,13 @@ const Begun = companion.table("begun", {
 	},
 	key: ["id"],
 });
+const Begun = evolveTable(Begun1, (table) => table.add("size", str<Size>({ default: "standard" })));
 const Starter = companion.local("starter", {
 	version: 1,
 	params: {},
 	members: {
 		look: method(obj({ id: str() }), obj({ step: oneOf("none", "making", "sending", "sent"), session: opt(WorkspaceId) })),
-		begin: method(obj({ id: str(), person: PersonId, called: str(), place: WorkspaceId, name: str(), text: str(), model: opt(unknown()) }), obj({ session: WorkspaceId })),
+		begin: method(obj({ id: str(), person: PersonId, called: str(), place: WorkspaceId, name: str(), text: str(), model: opt(unknown()), size: Size }), obj({ session: WorkspaceId })),
 	},
 });
 
@@ -75,7 +76,7 @@ export function serveStarts(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				if (row.step === "making") {
 					// The same one again by its key.
-					const { thing } = await things.make({ kind: Sandbox.name, workspace: session, name: "E2B", input: {}, by, key: `start:${session}` }, root);
+					const { thing } = await things.make({ kind: Sandbox.name, workspace: session, name: "E2B", input: { size: row.size }, by, key: `start:${session}` }, root);
 					// First by itself: what E2B says of it is lost behind a machine that can't be reached.
 					await keeper.wake({ thing: thing as SandboxId }, root);
 					const home = await machineHome(session, thing as never, root);

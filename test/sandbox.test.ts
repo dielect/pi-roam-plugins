@@ -56,10 +56,10 @@ test("a session's agent works in a sandbox, through a sleep, until it is deleted
 			const make: any = withTicks(await ctx.get(Workspace, { workspace: pi }), "make");
 			const { workspace } = await make.makeWorkspace({ kind: SessionWorkspace.name, name: "s", input: { model: { provider, model: ids.model("faux-1"), thinking: "off" } } }, ctx);
 			const inside: any = withTicks(await ctx.get(Workspace, { workspace }), "make");
-			await assert.rejects(inside.makeThing({ kind: Sandbox.name, name: "沙盒", input: {} }, ctx), "nobody makes one by hand");
+			await assert.rejects(inside.makeThing({ kind: Sandbox.name, name: "沙盒", input: { size: "standard" } }, ctx), "nobody makes one by hand");
 			// As a start does it.
 			const thing: any = await server.host.root(async (root) => {
-				const { thing } = await (await root.get(Things, {})).make({ kind: Sandbox.name, workspace, name: "沙盒", input: {}, by: { kind: "person", person: me.person } } as never, root);
+				const { thing } = await (await root.get(Things, {})).make({ kind: Sandbox.name, workspace, name: "沙盒", input: { size: "standard" }, by: { kind: "person", person: me.person } } as never, root);
 				machine = thing as never;
 				const agents = await root.get(ThingsList, { workspace, kind: AgentKind.name, from: "here" } as never) as any, agent = idOf(AgentKind, ((await until(agents.list, ({ rows }: any) => rows.length > 0, root)) as any).rows[0])!;
 				await (withTicks(await root.get(AgentKind.contract, { workspace, thing: agent } as never), "configure") as any).moveLocation({ location: { machine: thing, folder: await machineHome(workspace, thing as never, root) } }, root);

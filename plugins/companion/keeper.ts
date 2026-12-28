@@ -27,7 +27,7 @@ export const Keeper = companion.local("keeper", {
 	params: {},
 	members: {
 		status: obj({ from: oneOf("none", "person", "environment"), sandboxes: int({ min: 0 }) }),
-		rows: queries(obj({ trouble: oneOf("none", "gone", "other-key", "key-refused"), home: WorkspaceId, phase: oneOf("none", "waking", "ready", "failed"), turn: int(), at: int() }), { one: obj({ thing: SandboxId }) }),
+		rows: queries(obj({ template: str(), trouble: oneOf("none", "gone", "other-key", "key-refused"), home: WorkspaceId, phase: oneOf("none", "waking", "ready", "failed"), turn: int(), at: int() }), { one: obj({ thing: SandboxId }) }),
 		check: method(undefined, oneOf("none", "works", "refused", "unreachable")),
 		keep: method(obj({ key: str(), anyway: opt(bool()) })),
 		forget: method(obj({ anyway: opt(bool()) })),
@@ -160,7 +160,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				from: row !== undefined ? "person" as const : environment() !== "" ? "environment" as const : "none" as const,
 				sandboxes: rows.filter(({ trouble }) => trouble !== "gone").length,
 			})),
-			rows: self.queries(all, { map: ({ trouble, home, phase, turn, at }) => ({ trouble, home, phase, turn, at }), reads: ["trouble", "home", "phase", "turn", "at"] }, { one: ({ thing }: { thing: SandboxId }) => query(Sandboxes).where((row) => eq(row.thing, thing)) }),
+			rows: self.queries(all, { map: ({ template, trouble, home, phase, turn, at }) => ({ template, trouble, home, phase, turn, at }), reads: ["template", "trouble", "home", "phase", "turn", "at"] }, { one: ({ thing }: { thing: SandboxId }) => query(Sandboxes).where((row) => eq(row.thing, thing)) }),
 			check: async (ctx) => {
 				const now = await account2b(ctx);
 				return now === undefined ? "none" : now.takesKey().then((takes) => (takes ? "works" as const : "refused" as const), () => "unreachable" as const);

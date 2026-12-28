@@ -3,12 +3,13 @@ import { admitOwner, callerOfPrincipal, Connection, connectionFetch, givesTo, pi
 import { keptTerminals, machineAvailable, machineGone, MachineHosts, machineStatus } from "@earendil-works/pi-roam/v1/server/environments";
 import { About, Account, Key, Sandbox, type SandboxId, Ways } from "./contract.ts";
 import { daemonOf } from "./daemon.ts";
+import { TEMPLATES } from "./e2b.ts";
 import { Keeper, serveKeeper } from "./keeper.ts";
 import { companion } from "./plugin.ts";
 import { restingConnection } from "./resting.ts";
 import { serveStarts } from "./starts.ts";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 
 export default defineFacet((host) => {
 	host.serve(About, (_params, principal) => {
@@ -29,6 +30,7 @@ export default defineFacet((host) => {
 					return from === "none" && trouble !== "gone" ? "no-key" as const : trouble;
 				}),
 				life: self.derive([row], ([{ rows }]) => ({ phase: rows[0]?.phase ?? "none", turn: rows[0]?.turn ?? 0, at: epochOf(rows[0]?.at ?? 0) })),
+				size: self.derive([row], ([{ rows }]) => (["standard", "large"] as const).find((size) => TEMPLATES[size] === rows[0]?.template) ?? "other" as const),
 				look: (ctx) => keeper.look({ thing }, ctx),
 				wakeNow: async (ctx) => {
 					await keeper.wake({ thing }, ctx);
@@ -37,7 +39,7 @@ export default defineFacet((host) => {
 			};
 		},
 		making: async ({ thing, workspace, input }, ctx) => {
-			await (await ctx.get(Keeper, {})).plan({ thing, template: input.template ?? "base", home: workspace }, ctx);
+			await (await ctx.get(Keeper, {})).plan({ thing, template: TEMPLATES[input.size], home: workspace }, ctx);
 		},
 		deleted: async (thing, ctx) => {
 			await machineGone(thing, ctx);

@@ -62,7 +62,7 @@ async function world(script: any[], body: (it: any) => Promise<void>) {
 		await rm(folder, { recursive: true, force: true });
 	}
 }
-const ask = (it: any, more: object = {}) => ({ place: it.place, requestId: uuidv7(), name: "整理", text: "go", model: it.model, ...more });
+const ask = (it: any, more: object = {}) => ({ place: it.place, requestId: uuidv7(), name: "整理", text: "go", model: it.model, size: "standard", ...more });
 const machines = async (ctx: any, workspace: string) => ((await until((await ctx.get(Machines, { workspace } as never) as any).machines, () => true, ctx)) as any).rows;
 /** Pi Roam's vault makes its own key only a moment after the start. */
 const keep = (it: any) => it.as(it.me, async (ctx: any) => {
@@ -116,6 +116,20 @@ test("a session begins in its sandbox, for an editor too, and once for one reque
 	await soon("the sandbox goes with it", () => it.service.boxes.size === 0);
 	await it.as(it.reader, async (ctx: any) => assert.rejects((await ctx.get(Starts, {})).start(ask(it), ctx), /no sessions of yours here/));
 	assert.equal(it.service.boxes.size, 0);
+}));
+
+test("it is as large as was asked for, and says so", { timeout: 40_000 }, () => world(["one", "two"], async (it) => {
+	await keep(it);
+	await it.as(it.editor, async (ctx: any) => {
+		for (const [size, template] of [["large", "mcp-gateway"], ["standard", "opencode"]] as const) {
+			const { session } = await (await ctx.get(Starts, {})).start(ask(it, { size }), ctx), [one] = await machines(ctx, session);
+			assert.equal([...it.service.boxes.values()].at(-1)!.template, template);
+			const sandbox = await ctx.get(Sandbox.contract, { workspace: session, thing: idOf(Sandbox, { kind: Sandbox.name, thing: one.machine } as never) } as never);
+			assert.equal(await until<any>(sandbox.size, () => true, ctx), size);
+		}
+		await assert.rejects((await ctx.get(Starts, {})).start(ask(it, { size: "huge" }), ctx));
+	});
+	assert.equal(it.service.boxes.size, 2);
 }));
 
 test("it goes on when its phone is gone, and leaves nothing where E2B refuses", { timeout: 40_000 }, () => world(["one"], async (it) => {
