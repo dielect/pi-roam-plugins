@@ -5,7 +5,13 @@
 	"license": "MIT",
 	"type": "module",
 	"chord": {
-		"plugins": ["plugins/*"]
+		"plugins": [
+			"plugins/*"
+		]
+	},
+	"scripts": {
+		"check": "tsc -p .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test \"test/*.test.ts\""
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "1.12.0"

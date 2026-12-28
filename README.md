@@ -27,11 +27,26 @@ pi-roam plugin install git:github.com/dielect/pi-roam-plugins
 
 ## E2B 密钥
 
-目前从 Pi Roam 服务器的环境变量 `E2B_API_KEY` 读。密钥只留在服务器上，会话进程只拿到自己那一个沙盒的通行证，沙盒里没有密钥。沙盒会产生 E2B 的费用。
+由 owner 在 App 里填写，先向 E2B 验证，通过才保存，存在 Pi Roam 自己的保险箱里。只能写入、更换、移除，不能读出。密钥只留在服务器上：会话进程只拿到自己那一个沙盒的通行证，沙盒里没有密钥。服务器的环境变量 `E2B_API_KEY` 只在没有填写时使用。沙盒会产生 E2B 的费用。
 
-## 现状
+移除密钥或卸载插件，都不会删除 E2B 上已有的沙盒。
 
-还在开发。在 App 里填密钥、一步开沙盒会话、休眠 30 天自动删除都还没做。
+## 一步开沙盒会话
+
+插件一次办完建会话、建沙盒、搬进去、发出消息。手机中途断线，服务器会接着做；同一次发送重试，不会多建也不会重发。没能开始的会话和沙盒一起清掉。会话里默认停用 Pi Roam 所在的电脑，需要时由人打开。
+
+沙盒休眠满 30 天由 E2B 自动删除，里面的文件找不回来。之后再用会说明原因，由人决定要不要换一个新的空沙盒。
+
+## 开发
+
+```sh
+npm install --no-save --legacy-peer-deps @earendil-works/pi-roam@1.12.0 @types/node typescript
+npm run check
+npm test                                # 对着本机的假 E2B，不要密钥
+E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
+```
+
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。
 
 发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改。
 

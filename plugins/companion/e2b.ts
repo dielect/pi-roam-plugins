@@ -13,6 +13,8 @@ export type Daemon = { readonly sha256: string; readonly version: string | undef
  * well before the sandbox sleeps under it; how often it is asked again while something runs; how often that is looked at.
  */
 export const PACE = { idle: 300, letsGo: 240, again: 60, checks: 15 };
+/** In seconds: E2B deletes a sandbox that slept for this long without waking once. */
+const KEPT = 30 * 24 * 60 * 60;
 const API = "https://api.e2b.app";
 const PORT = "49983";
 
@@ -34,6 +36,12 @@ async function checked(what: string, response: Response): Promise<Response> {
 	throw new E2BError(what, response.status, said.slice(0, 300));
 }
 
+/** Whether a request never got a connection: nothing of it arrived, so it may be sent again. */
+function unsent(error: unknown): boolean {
+	const { code, message = "" } = ((error as Error)?.cause ?? {}) as { code?: string; message?: string };
+	return ["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(code ?? "") || message.includes("before secure TLS connection");
+}
+
 /** The account's side: only the server has its key. */
 export class E2B {
 	readonly #key: string;
@@ -41,12 +49,20 @@ export class E2B {
 	constructor(key: string, api = API) {
 		[this.#key, this.#api] = [key, api];
 	}
-	async #ask(what: string, method: string, path: string, body?: object): Promise<any> {
-		const response = await checked(what, await fetch(this.#api + path, {
+	async #ask(what: string, method: string, path: string, body?: object, ends?: AbortSignal): Promise<any> {
+		const send = () => fetch(this.#api + path, {
 			method,
 			headers: { "X-API-KEY": this.#key, ...(body === undefined ? {} : { "content-type": "application/json" }) },
 			...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			signal: AbortSignal.timeout(60_000),
+			signal: ends === undefined ? AbortSignal.timeout(60_000) : AbortSignal.any([ends, AbortSignal.timeout(60_000)]),
+		});
+		const again = (error: unknown) => {
+			if (!unsent(error)) throw error;
+			return send();
+		};
+		const response = await checked(what, await send().catch(again).catch(again).catch((error) => {
+			const { code } = ((error as Error)?.cause ?? {}) as { code?: string };
+			throw new Error(`E2B: ${what}: it can't be reached${code === undefined ? "" : ` (${code})`}`, { cause: (error as Error)?.cause });
 		}));
 		const text = await response.text();
 		return text === "" ? undefined : JSON.parse(text);
@@ -56,15 +72,27 @@ export class E2B {
 		const url = this.#api === API ? `https://${PORT}-${sandboxID}.${domain ?? "e2b.app"}` : this.#api;
 		return { sandbox: sandboxID, url, token: envdAccessToken ?? "" };
 	}
-	/** Out of time it is paused, never lost. Nothing but its own service is reached from outside without its token. */
-	async create(template: string, metadata: Record<string, string>): Promise<Target> {
+	/** Whether E2B takes the key; a fault of the way there is thrown. */
+	async takesKey(): Promise<boolean> {
+		return this.#ask("the key can't be checked", "GET", "/v2/sandboxes?limit=1").then(() => true, (error) => {
+			if (error instanceof E2BError && (error.status === 401 || error.status === 403)) return false;
+			throw error;
+		});
+	}
+	/** Out of time it is paused, and lost only when nobody wakes it for `KEPT`. Nothing but its own service is reached from outside without its token. */
+	async create(template: string, metadata: Record<string, string>, ends?: AbortSignal): Promise<Target> {
 		return this.#target(await this.#ask("no sandbox could be made", "POST", "/v2/sandboxes", {
-			templateID: template, timeout: PACE.idle, autoPause: true, autoResume: { enabled: false }, secure: true, network: { allowPublicTraffic: false }, metadata,
-		}));
+			templateID: template, timeout: PACE.idle, autoPause: true, pausedRetentionSeconds: KEPT, autoResume: { enabled: false }, secure: true, network: { allowPublicTraffic: false }, metadata,
+		}, ends));
+	}
+	/** The one made with `value` as its `name`, where the answer to that never came. A new one is listed some seconds late. */
+	async find(name: string, value: string): Promise<string | undefined> {
+		const all = await this.#ask("the sandboxes can't be listed", "GET", `/v2/sandboxes?state=running,paused&metadata=${encodeURIComponent(new URLSearchParams({ [name]: value }).toString())}`);
+		return all[0]?.sandboxID;
 	}
 	/** Wakes it where it sleeps, and gives it its time anew. */
-	async wake(sandbox: string): Promise<Target> {
-		return this.#target(await this.#ask("the sandbox can't be woken", "POST", `/v2/sandboxes/${sandbox}/connect`, { timeout: PACE.idle }));
+	async wake(sandbox: string, ends?: AbortSignal): Promise<Target> {
+		return this.#target(await this.#ask("the sandbox can't be woken", "POST", `/v2/sandboxes/${sandbox}/connect`, { timeout: PACE.idle }, ends));
 	}
 	async pause(sandbox: string): Promise<void> {
 		await this.#ask("the sandbox can't be paused", "POST", `/sandboxes/${sandbox}/pause`, {});
