@@ -1,5 +1,5 @@
 // A whiteboard: what agents draw on it, as data the app turns into native drawings. Places are worked out here, looks there.
-// The app's `bridge/whiteboard.ts` has the same: change both.
+// The app has the very same file in `bridge/whiteboard/`, or Pi Roam would not let them talk: copy it there.
 import { arr, bool, Caller, editor, type IdOf, int, listOf, lit, method, nullable, num, obj, oneOf, opt, participant, Server, type Static, str, union, viewer } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { whiteboard } from "./plugin.ts";

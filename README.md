@@ -70,7 +70,7 @@ npm test                                # 对着本机的假 E2B，不要密钥
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。白板的 `contract.ts` 对应 App 的 `bridge/whiteboard.ts` 和 `RoamCore/Whiteboard.swift`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 App 的 `bridge/whiteboard/` 里各有一份一模一样的：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；元素变了，再改 `RoamCore/Whiteboard.swift`。
 
 `plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
 
