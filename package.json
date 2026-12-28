@@ -1,8 +1,11 @@
 {
-	"name": "shanhai-companion",
+	"name": "pi-roam-companion",
 	"private": true,
-	"description": "What the iPhone app brings to this Pi.",
+	"description": "Plugins for Pi Roam that go with an iPhone app.",
 	"type": "module",
+	"chord": {
+		"plugins": ["plugins/*"]
+	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "1.12.0"
 	}
