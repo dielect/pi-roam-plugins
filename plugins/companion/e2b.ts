@@ -1,5 +1,6 @@
 // E2B by plain requests, so the plugin needs no package of its own: its sandboxes, and pi-env in one of them as the byte
 // stream Pi Roam's own machines speak. It runs as a program of the sandbox's own service, so no port of it is opened.
+import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Transport, TransportEvents } from "@earendil-works/pi-roam/v1/server";
 
@@ -41,6 +42,14 @@ function unsent(error: unknown): boolean {
 	const { code, message = "" } = ((error as Error)?.cause ?? {}) as { code?: string; message?: string };
 	return ["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(code ?? "") || message.includes("before secure TLS connection");
 }
+/** What `send` gives, sent again where it got no connection. */
+async function reached(send: () => Promise<Response>): Promise<Response> {
+	const again = (error: unknown) => {
+		if (!unsent(error)) throw error;
+		return send();
+	};
+	return send().catch(again).catch(again);
+}
 
 /** The account's side: only the server has its key. */
 export class E2B {
@@ -49,6 +58,10 @@ export class E2B {
 	constructor(key: string, api = API) {
 		[this.#key, this.#api] = [key, api];
 	}
+	/** Tells one key from another, and nothing of the key itself. */
+	get mark(): string {
+		return createHash("sha256").update(this.#key).digest("hex").slice(0, 16);
+	}
 	async #ask(what: string, method: string, path: string, body?: object, ends?: AbortSignal): Promise<any> {
 		const send = () => fetch(this.#api + path, {
 			method,
@@ -56,11 +69,7 @@ export class E2B {
 			...(body === undefined ? {} : { body: JSON.stringify(body) }),
 			signal: ends === undefined ? AbortSignal.timeout(60_000) : AbortSignal.any([ends, AbortSignal.timeout(60_000)]),
 		});
-		const again = (error: unknown) => {
-			if (!unsent(error)) throw error;
-			return send();
-		};
-		const response = await checked(what, await send().catch(again).catch(again).catch((error) => {
+		const response = await checked(what, await reached(send).catch((error) => {
 			const { code } = ((error as Error)?.cause ?? {}) as { code?: string };
 			throw new Error(`E2B: ${what}: it can't be reached${code === undefined ? "" : ` (${code})`}`, { cause: (error as Error)?.cause });
 		}));
@@ -154,9 +163,10 @@ export async function inSandbox(target: Target, daemon: Daemon, token: string, e
 	const first = await started(target, daemon, token, events, signal, wake);
 	if (first !== undefined) return first;
 	// In the home folder, as `started` looks for it.
-	await checked("pi-env can't be put into the sandbox", await fetch(`${target.url}/files?path=${encodeURIComponent(`${nameOf(daemon)}.new`)}&username=user`, {
-		method: "POST", headers: { ...headersOf(target), "content-type": "application/octet-stream", "content-encoding": "gzip" }, body: new Uint8Array(gzipSync(await daemon.read())), signal: signal ?? null,
-	}));
+	const body = new Uint8Array(gzipSync(await daemon.read()));
+	await checked("pi-env can't be put into the sandbox", await reached(() => fetch(`${target.url}/files?path=${encodeURIComponent(`${nameOf(daemon)}.new`)}&username=user`, {
+		method: "POST", headers: { ...headersOf(target), "content-type": "application/octet-stream", "content-encoding": "gzip" }, body, signal: signal ?? null,
+	})));
 	const second = await started(target, daemon, token, events, signal, wake);
 	if (second === undefined) throw new Error("E2B: pi-env came into the sandbox damaged");
 	return second;
@@ -187,12 +197,12 @@ async function started(target: Target, daemon: Daemon, token: string, events: Tr
 	].join("\n");
 	let stop = new AbortController();
 	const run = async (command: string, stdin: boolean) => {
-		const response = await checked("pi-env can't be reached in the sandbox", await fetch(`${target.url}/process.Process/Start`, {
+		const response = await checked("pi-env can't be reached in the sandbox", await reached(() => fetch(`${target.url}/process.Process/Start`, {
 			method: "POST",
 			headers: { ...headersOf(target), "content-type": "application/connect+json", "Keepalive-Ping-Interval": "50", authorization: `Basic ${btoa("user:")}` },
 			body: enveloped({ process: { cmd: "/bin/bash", args: ["-l", "-c", command] }, stdin }),
 			signal: signal === undefined ? stop.signal : AbortSignal.any([stop.signal, signal]),
-		}));
+		})));
 		return messagesOf(response.body!);
 	};
 	const messages = await run(script, true);
@@ -210,9 +220,9 @@ async function started(target: Target, daemon: Daemon, token: string, events: Tr
 		}
 	}
 	const post = async (method: string, body: object) =>
-		void (await checked("the sandbox takes no more input", await fetch(`${target.url}/process.Process/${method}`, {
+		void (await checked("the sandbox takes no more input", await reached(() => fetch(`${target.url}/process.Process/${method}`, {
 			method: "POST", headers: { ...headersOf(target), "content-type": "application/json", authorization: `Basic ${btoa("user:")}` }, body: JSON.stringify({ process: { pid }, ...body }), signal: AbortSignal.timeout(60_000),
-		})).then((answer) => answer.arrayBuffer()));
+		}))).then((answer) => answer.arrayBuffer()));
 
 	let over = false, busy = false, woken = Date.now();
 	const passed = () => (Date.now() - woken) / 1000;
@@ -291,7 +301,7 @@ async function started(target: Target, daemon: Daemon, token: string, events: Tr
 					return;
 				} catch (error) {
 					// It may still be on its way to sleep.
-					if (over || tries === 4 || (error instanceof E2BError && [401, 403, 404].includes(error.status))) throw error;
+					if (over || tries === 4 || settled(error) || (error instanceof E2BError && [401, 403, 404].includes(error.status))) throw error;
 					await new Promise((resolve) => setTimeout(resolve, 500 * tries));
 				}
 			}
@@ -337,6 +347,8 @@ async function started(target: Target, daemon: Daemon, token: string, events: Tr
 	};
 }
 
+/** The plugin's own word that the sandbox can't be had, until a person does something about it. */
+const settled = (error: unknown): boolean => String((error as { code?: unknown } | undefined)?.code ?? "").startsWith("shanhai.companion.");
 const reasonOf = (error: unknown): string => {
 	if (!(error instanceof Error)) return String(error);
 	const code = (error.cause as { code?: unknown } | undefined)?.code;
@@ -357,6 +369,7 @@ export function unanswered(error: unknown, waiting: readonly { readonly op: stri
 	if (error instanceof E2BError && error.status === 404) {
 		return `${reason}\n\nThis sandbox no longer exists at E2B, and its files and processes went with it. Trying again won't help. Tell the person what was lost, and don't rebuild it elsewhere unless they ask.`;
 	}
+	if (settled(error)) return `${reason}\n\nWhat was asked of the sandbox just now may have been done in part. Trying again won't help before a person has changed that. Tell them, and don't rebuild it elsewhere unless they ask.`;
 	const changing = waiting.filter(({ op }) => !READS.has(op));
 	if (changing.length === 0) return `${reason}\n\nThe connection to the sandbox was lost while reading. Nothing was changed by it: do it again.`;
 	const runs = changing.some(({ op }) => RUNS.has(op)), writes = changing.some(({ op }) => !RUNS.has(op));

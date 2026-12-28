@@ -1,6 +1,6 @@
 // The key, and sessions that begin in a sandbox, in a real Pi Roam against the stand-in for E2B.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readdirSync } from "node:fs";
@@ -130,7 +130,12 @@ test("it goes on when its phone is gone, and leaves nothing where E2B refuses", 
 	go();
 	await soon("the sandbox is made", () => it.service.boxes.size === 1);
 	await it.as(it.editor, async (ctx: any) => {
-		const { session } = await (await ctx.get(Starts, {})).start(asked, ctx), now = await it.said(ctx, session, "one");
+		const starts = await ctx.get(Starts, {}), step = (requestId: string) => starts.look({ requestId }, ctx);
+		assert.deepEqual(await step(uuidv7()), { step: "none" }, "asking does nothing");
+		assert.notEqual((await step(asked.requestId)).step, "none");
+		const { session } = await starts.start(asked, ctx), now = await it.said(ctx, session, "one");
+		assert.deepEqual(await step(asked.requestId), { step: "sent", session });
+		assert.deepEqual(await it.as(it.me, async (ctx: any) => (await ctx.get(Starts, {})).look({ requestId: asked.requestId }, ctx)), { step: "none" }, "nobody else's");
 		assert.equal(now.entries.filter(({ kind }: any) => kind === "pi.harness.input").length, 1);
 		assert.equal(it.service.boxes.size, 1);
 		it.service.next.refuses = true;
@@ -141,7 +146,17 @@ test("it goes on when its phone is gone, and leaves nothing where E2B refuses", 
 	});
 }));
 
-test("one that E2B deleted says so, and a person starts over in a new one", { timeout: 40_000 }, () => world(["one", callAnswer("bash", { command: "echo back" }), "two", callAnswer("bash", { command: "echo back" }), "three"], async (it) => {
+/** Its machine there, and what sends to its agent: `done` holds what the last command gave. */
+const inside = async (it: any, ctx: any, session: string) => {
+	const [{ machine }] = await machines(ctx, session), sandbox: any = await ctx.get(Sandbox.contract, { workspace: session, thing: idOf(Sandbox, { kind: Sandbox.name, thing: machine } as never) } as never);
+	const send = async (text: string, answer: string) => {
+		await (withTicks(await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN } as never), "send" as never) as any).submit({ parts: [text], whenBusy: "steer", requestId: uuidv7() }, ctx);
+		return (await it.said(ctx, session, answer)).entries.filter(({ kind }: any) => kind === "pi.tool-result").at(-1).model[0].content.map(({ text }: any) => text ?? "").join("");
+	};
+	return { sandbox, send, life: () => until<any>(sandbox.life, () => true, ctx) };
+};
+
+test("one that E2B deleted says so, and the session gets no other", { timeout: 40_000 }, () => world(["one", callAnswer("bash", { command: "echo back" }), "two", callAnswer("bash", { command: "echo back" }), "three"], async (it) => {
 	await keep(it);
 	await it.as(it.me, async (ctx: any) => {
 		const { session } = await (await ctx.get(Starts, {})).start(ask(it), ctx), key = await ctx.get(Key, {});
@@ -149,23 +164,111 @@ test("one that E2B deleted says so, and a person starts over in a new one", { ti
 		await until<any>(key.status, (now: any) => now.sandboxes === 1, ctx);
 		await assert.rejects(key.remove({}, ctx), (error: any) => error.code === "shanhai.companion.sandboxes-left" && error.details.count === 1);
 		await assert.rejects(key.keep({ key: OTHER }, ctx), code("other-account"));
-		const [{ machine }] = await machines(ctx, session), sandbox: any = withTicks(await ctx.get(Sandbox.contract, { workspace: session, thing: idOf(Sandbox, { kind: Sandbox.name, thing: machine } as never) } as never), "replace" as never);
-		await assert.rejects(sandbox.renew(ctx), code("not-gone"));
-		const { home } = it.service.boxes.get("box1");
+		const { sandbox, send } = await inside(it, ctx, session);
 		await fetch(`${it.service.address}/sandboxes/box1`, { method: "DELETE", headers: { "x-api-key": KEY } });
-		const send = async (text: string, answer: string) => {
-			await (withTicks(await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN } as never), "send" as never) as any).submit({ parts: [text], whenBusy: "steer", requestId: uuidv7() }, ctx);
-			return (await it.said(ctx, session, answer)).entries.filter(({ kind }: any) => kind === "pi.tool-result").at(-1).model[0].content.map(({ text }: any) => text ?? "").join("");
-		};
 		assert.match(await send("again", "two"), /gone from E2B with all that was in it/);
-		await until<any>(sandbox.gone, (now: any) => now, ctx);
-		assert.equal(it.service.boxes.size, 0, "no other in its place by itself");
-		await sandbox.renew(ctx);
-		// At E2B every sandbox has the same home folder; here each has its own.
-		await mkdir(home, { recursive: true });
-		assert.equal((await send("once more", "three")).trim(), "back");
-		assert.equal(it.service.boxes.size, 1);
+		await until<any>(sandbox.trouble, (now: any) => now === "gone", ctx);
+		assert.match(await send("once more", "three"), /gone from E2B/);
+		assert.equal(it.service.boxes.size, 0, "no other in its place");
+		await assert.rejects((withTicks(await ctx.get(Workspace, { workspace: session } as never), "make" as never) as any).makeThing({ kind: Sandbox.name, name: "另一个", input: {} }, ctx), "nor by hand");
 		await key.remove({ anyway: true }, ctx);
+	});
+}));
+
+test("what keeps a sandbox from use is told without anybody working there, and ends with the right key", { timeout: 50_000 }, () => world(["one", callAnswer("bash", { command: "echo back" }), "two"], async (it) => {
+	await keep(it);
+	const session = await it.as(it.editor, async (ctx: any) => {
+		const { session } = await (await ctx.get(Starts, {})).start(ask(it), ctx);
+		await it.said(ctx, session, "one");
+		return session;
+	});
+	const { asked, keys } = it.service, OTHERS = [KEY, OTHER, `${KEY}-newer`];
+	await it.as(it.me, async (ctx: any) => {
+		const key = await ctx.get(Key, {}), { sandbox, send } = await inside(it, ctx, session), wakes = () => asked.filter((one: string) => one.endsWith("/connect")).length;
+		const is = (what: string) => until<any>(sandbox.trouble, (now: any) => now === what, ctx), look = async () => { await after(3100); await sandbox.look(ctx); };
+		await sandbox.look(ctx);
+		await is("none");
+		let before = wakes();
+		// E2B takes it no more, and then does.
+		keys.length = 0;
+		await look();
+		await is("key-refused");
+		keys.push(...OTHERS);
+		await look();
+		await is("none");
+		// Another account's finds nothing, which is not to say that it is deleted. The right one is enough to end that.
+		await key.keep({ key: OTHER, anyway: true }, ctx);
+		await look();
+		await is("other-key");
+		assert.equal(wakes(), before, "nothing was woken");
+		assert.match(await send("again", "two"), /another account, or was deleted there/);
+		before = wakes();
+		await key.keep({ key: KEY }, ctx);
+		await is("none");
+		await key.remove({ anyway: true }, ctx);
+		await is("no-key");
+		// Another key of the same account knows it, and so knows when it is deleted.
+		await key.keep({ key: `${KEY}-newer` }, ctx);
+		await is("none");
+		assert.equal(wakes(), before, "nor by a key that is right");
+		await fetch(`${it.service.address}/sandboxes/box1`, { method: "DELETE", headers: { "x-api-key": KEY } });
+		await look();
+		await is("gone");
+	});
+}));
+
+const back = callAnswer("bash", { command: "echo back" });
+test("it tells of a wake where E2B does wake it, and of nothing else", { timeout: 50_000 }, () => world(["one", back, "two", back, "three", back, "four", back, "five"], async (it) => {
+	await keep(it);
+	const session = await it.as(it.me, async (ctx: any) => {
+		const { session } = await (await ctx.get(Starts, {})).start(ask(it), ctx);
+		await it.said(ctx, session, "one");
+		const { send, life } = await inside(it, ctx, session);
+		assert.equal((await life()).phase, "none", "one just made was not woken");
+		await send("on", "two");
+		assert.deepEqual(await life(), { phase: "none", turn: 0, at: 0 }, "nor one that runs");
+		return session;
+	});
+	// It slept, and nothing here remembers when it was last used.
+	const sleeps = () => fetch(`${it.service.address}/sandboxes/box1/pause`, { method: "POST", headers: { "x-api-key": KEY }, body: "{}" });
+	await it.again();
+	await sleeps();
+	await it.as(it.me, async (ctx: any) => {
+		let go = () => {};
+		it.service.next.waits = new Promise<void>((resolve) => void (go = resolve));
+		const { sandbox, send, life } = await inside(it, ctx, session);
+		assert.deepEqual([(await life()).phase, (await until<any>(sandbox.trouble, () => true, ctx))], ["none", "none"], "being asked wakes nothing");
+		const answer = send("again", "three"), waking = await until<any>(sandbox.life, (now: any) => now.phase === "waking", ctx);
+		assert.equal(waking.turn, 1);
+		assert.ok(Math.abs(waking.at - Date.now()) < 5000);
+		go();
+		assert.equal((await answer).trim(), "back");
+		assert.deepEqual(await life().then(({ phase, turn }: any) => [phase, turn]), ["ready", 1]);
+	});
+	// Running, after a restart.
+	await it.again();
+	await it.as(it.me, async (ctx: any) => {
+		const { send, life } = await inside(it, ctx, session);
+		await send("more", "four");
+		assert.equal((await life()).turn, 1, "it ran: no wake");
+	});
+	await it.again();
+	await sleeps();
+	it.service.next.refuses = true;
+	await it.as(it.me, async (ctx: any) => {
+		const { send, life } = await inside(it, ctx, session);
+		assert.match(await send("last", "five"), /no room to wake it/);
+		assert.equal((await life()).phase, "failed");
+	});
+	// Nobody needs to write anything to have it back: who may write there wakes it, and nobody else.
+	await it.as(it.reader, async (ctx: any) => assert.equal(withTicks((await inside(it, ctx, session)).sandbox, "wake" as never), undefined));
+	await it.as(it.editor, async (ctx: any) => {
+		const { sandbox, life } = await inside(it, ctx, session), wake = withTicks(sandbox, "wake" as never) as any;
+		await assert.rejects(wake.wakeNow(ctx), /no room to wake it/);
+		assert.equal((await life()).phase, "failed");
+		it.service.next.refuses = false;
+		await wake.wakeNow(ctx);
+		assert.equal((await until<any>(sandbox.life, (now: any) => now.phase !== "failed", ctx)).phase, "ready");
 	});
 }));
 

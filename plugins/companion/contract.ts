@@ -1,7 +1,6 @@
-import { bool, editor, int, method, obj, oneOf, opt, Server, type Static, str, unknown, WorkspaceId, type IdOf } from "@earendil-works/pi-roam/v1";
+import { bool, EpochMs, int, method, obj, oneOf, opt, participant, Server, type Static, str, unknown, WorkspaceId, type IdOf } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
-import { messages } from "./messages.ts";
-import { companion } from "./plugin.ts";
+import { companion, messages } from "./plugin.ts";
 
 /** Which version of the plugin answers: what runs, not what was uploaded. */
 export const About = companion.remote("about", {
@@ -12,16 +11,38 @@ export const About = companion.remote("about", {
 	methods: { version: method(obj({}), str()) },
 });
 
-/** A sandbox at E2B as a machine: made at its first use, asleep while nothing runs there, deleted with its thing. */
+/**
+ * What keeps a sandbox from being used until a person does something about it. `gone`: E2B no longer has it, and what was in
+ * it is lost. `other-key`: the key there is now doesn't find it, as one of another account doesn't; it may be deleted too.
+ * `key-refused`: E2B takes the key no more. `no-key`: there is none.
+ */
+export const Trouble = oneOf("none", "gone", "other-key", "key-refused", "no-key");
+
+/**
+ * A sandbox at E2B as a machine of the one session it was made with, by `Starts` alone: nobody makes another in a session,
+ * and the one there is never exchanged. Asleep while nothing runs there, deleted with its session.
+ */
 export const Sandbox = companion.thing("sandbox", {
 	implements: Machine,
 	version: 1,
-	make: { atLeast: editor, for: "people" },
-	/** E2B no longer has it: it slept for too long, or was deleted there. What was in it is lost. */
-	state: { gone: bool() },
-	/** Goes on in a new, empty one, which a person has to ask for. Refused while the one there is not gone. */
-	methods: { renew: method() },
-	ticks: { replace: { label: messages.message("tickReplace"), atLeast: editor, for: "people", gives: ["gone", "renew"] } },
+	state: {
+		/** As far as E2B was asked. All but `gone` ends by itself once the key is right. */
+		trouble: Trouble,
+		/**
+		 * What came of its last wake, and "none" before the first and after a restart. `waking` only while E2B wakes one that did
+		 * sleep; one that runs already changes nothing here. Who needs it is not said: Pi Roam itself goes there before an agent
+		 * does. `turn` is another number for each wake; `at` is the server's time.
+		 */
+		life: obj({ phase: oneOf("none", "waking", "ready", "failed"), turn: int({ min: 0 }), at: EpochMs }),
+	},
+	methods: {
+		/** Asks E2B whether it is still there, and wakes nothing; `trouble` has the answer. For whoever sees it. */
+		look: method(),
+		/** Wakes it as an agent's next command would; `trouble` and `life` tell what came of it. */
+		wakeNow: method(),
+	},
+	// Who may write in the session may wake what works for it.
+	ticks: { wake: { label: messages.message("tickWake"), for: "people", gives: ["wakeNow"], atLeast: participant } },
 	/** `template`: what it is made from; E2B's own `base` without one. */
 	input: obj({ template: opt(str({ min: 1, max: 200 })) }),
 });
@@ -85,5 +106,10 @@ export const Starts = companion.remote("starts", {
 			obj({ place: WorkspaceId, requestId: str({ min: 1, max: 100 }), name: str({ min: 1, max: 200 }), text: str({ min: 1, max: 1_000_000 }), model: opt(unknown()) }),
 			obj({ session: WorkspaceId }),
 		),
+		/**
+		 * What became of the caller's request, and nothing is done for it. "none": it is not under way and made nothing, as after
+		 * a failure; or it is a day old.
+		 */
+		look: method(obj({ requestId: str({ min: 1, max: 100 }) }), obj({ step: oneOf("none", "making", "sending", "sent"), session: opt(WorkspaceId) })),
 	},
 });

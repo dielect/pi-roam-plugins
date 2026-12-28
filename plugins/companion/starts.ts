@@ -1,6 +1,6 @@
 // Sessions made with a sandbox in them. The caller is asked once whether they may; everything after that is the server's
 // own work in their name, each step written down, so that it goes on without them and through a restart.
-import { allow, type Context, constant, type Ctx, deny, eq, epochOf, type FacetHost, forbidden, idOf, int, isChordError, json, method, obj, opt, PersonId, type PiRoamPrincipal, query, str, ThingsList, unknown, until, Workspace, WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { allow, type Context, constant, type Ctx, deny, eq, epochOf, type FacetHost, forbidden, idOf, int, isChordError, json, method, obj, oneOf, opt, PersonId, type PiRoamPrincipal, query, str, ThingsList, unknown, until, Workspace, WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { machineHome } from "@earendil-works/pi-roam/v1/server/environments";
@@ -21,7 +21,10 @@ const Begun = companion.table("begun", {
 const Starter = companion.local("starter", {
 	version: 1,
 	params: {},
-	members: { begin: method(obj({ id: str(), person: PersonId, called: str(), place: WorkspaceId, name: str(), text: str(), model: opt(unknown()) }), obj({ session: WorkspaceId })) },
+	members: {
+		look: method(obj({ id: str() }), obj({ step: oneOf("none", "making", "sending", "sent"), session: opt(WorkspaceId) })),
+		begin: method(obj({ id: str(), person: PersonId, called: str(), place: WorkspaceId, name: str(), text: str(), model: opt(unknown()) }), obj({ session: WorkspaceId })),
+	},
 });
 
 /** One not yet sent is finished after a restart this soon; later nobody waits for it any more. */
@@ -118,6 +121,10 @@ export function serveStarts(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		});
 		return {
+			look: async ({ id }) => {
+				const row = await read(id);
+				return row === undefined ? { step: "none" } : { step: row.step, ...(row.step === "sent" ? { session: row.session as WorkspaceId } : {}) };
+			},
 			begin: async ({ model, ...asked }) => {
 				await self.tx(async (tx) => {
 					if ((await tx.get(all, { id: asked.id })) === undefined) tx.put(all, { ...asked, model: (model ?? null) as never, session: "", step: "making", at: Date.now() });
@@ -131,6 +138,10 @@ export function serveStarts(host: FacetHost<PiRoamPrincipal>): void {
 		const starter = self.get(Starter, {}), keeper = self.get(Keeper, {});
 		return {
 			ready: self.derive([keeper.status], ([{ from }]) => from !== "none"),
+			look: async ({ requestId }, ctx) => {
+				if (principal.kind !== "person") throw forbidden("companion: for people only");
+				return starter.look({ id: `${principal.person} ${requestId}` }, ctx);
+			},
 			start: async ({ place, requestId, ...asked }, ctx) => {
 				if (principal.kind !== "person") throw forbidden("companion: for people only");
 				if (keeper.status.value.from === "none") throw noKey();

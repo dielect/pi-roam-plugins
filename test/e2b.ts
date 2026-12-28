@@ -8,9 +8,11 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { piEnvDaemons } from "@earendil-works/pi-roam/v1/server";
 
-type Box = { id: string; key: string; metadata: Record<string, string>; kept: number; token: string; home: string; ends: number; asleep: boolean; files: Map<string, string>; running: Map<number, { child: ChildProcess; said: Buffer; streams: Set<ServerResponse> }> };
+/** Keys of one account are alike up to the first "-". */
+const accountOf = (key: string) => key.split("-")[0]!;
+type Box = { id: string; account: string; metadata: Record<string, string>; kept: number; token: string; home: string; ends: number; asleep: boolean; files: Map<string, string>; running: Map<number, { child: ChildProcess; said: Buffer; streams: Set<ServerResponse> }> };
 
-/** Its address, the requests as they came, and its sandboxes. */
+/** Its address, the requests as they came, its sandboxes, and the keys it takes, which may change. */
 export async function standIn(folder: string, ...keys: string[]) {
 	const boxes = new Map<string, Box>(), asked: string[] = [];
 	let made = 0;
@@ -57,20 +59,22 @@ export async function standIn(folder: string, ...keys: string[]) {
 			const key = String(request.headers["x-api-key"]);
 			if (!keys.includes(key)) return say(401, { code: 401, message: "Invalid API key" });
 			const target = (box: Box) => ({ sandboxID: box.id, templateID: "base", envdVersion: "0", envdAccessToken: box.token });
-			if (at === "GET /v2/sandboxes") return say(200, [...boxes.values()].filter((box) => box.key === key && [...new URLSearchParams(url.searchParams.get("metadata") ?? "")].every(([name, value]) => box.metadata[name] === value)).map(target));
+			if (at === "GET /v2/sandboxes") return say(200, [...boxes.values()].filter((box) => box.account === accountOf(key) && [...new URLSearchParams(url.searchParams.get("metadata") ?? "")].every(([name, value]) => box.metadata[name] === value)).map(target));
 			if (at === "POST /v2/sandboxes") {
 				await next.waits;
 				if (next.refuses) return say(429, { code: 429, message: "you have reached the maximum number of concurrent sandboxes" });
 				const id = `box${++made}`, { timeout, autoPause, pausedRetentionSeconds: kept, metadata = {} } = JSON.parse(body.toString());
 				if (autoPause !== true) return say(400, { message: "it would be lost when its time is up" });
-				const box: Box = { id, key, kept, metadata, token: `token-${id}`, home: join(folder, id), ends: Date.now() + timeout * 1000, asleep: false, files: new Map(), running: new Map() };
+				const box: Box = { id, account: accountOf(key), kept, metadata, token: `token-${id}`, home: join(folder, id), ends: Date.now() + timeout * 1000, asleep: false, files: new Map(), running: new Map() };
 				await mkdir(box.home, { recursive: true });
 				boxes.set(id, box);
 				return say(201, target(box));
 			}
 			const box = boxes.get(url.pathname.split("/").at(url.pathname.startsWith("/v2") ? 3 : 2) ?? "");
-			if (box === undefined || box.key !== key) return say(404, { code: 404, message: "Sandbox not found" });
+			if (box === undefined || box.account !== accountOf(key)) return say(404, { code: 404, message: "Sandbox not found" });
 			if (at.endsWith("/connect")) {
+				await next.waits;
+				if (next.refuses) return say(503, { code: 503, message: "no room to wake it" });
 				box.asleep = false;
 				box.ends = Math.max(box.ends, Date.now() + JSON.parse(body.toString()).timeout * 1000);
 				for (const { child } of box.running.values()) child.kill("SIGCONT");
@@ -142,7 +146,7 @@ export async function standIn(folder: string, ...keys: string[]) {
 	const server = createServer((request, response) => void answer(request, response).catch((error) => response.writeHead(500).end(String(error))));
 	const address = await new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as { port: number }).port}`)));
 	return {
-		address, asked, boxes, cut, next,
+		address, asked, boxes, cut, next, keys,
 		close: async () => {
 			clearInterval(clock);
 			for (const box of [...boxes.values()]) await end(box);

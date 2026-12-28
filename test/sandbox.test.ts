@@ -6,12 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until, uuidv7, Workspace, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, uuidv7, Workspace, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
 import { Connection, piEnvDaemons, RemoteExecutionEnv, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { machineHome } from "@earendil-works/pi-roam/v1/server/environments";
+import { AgentConversation, AgentKind, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, owner, TEST_MODEL_PROVIDER, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { Sandbox, Ways } from "../plugins/companion/contract.ts";
 import { daemonOf } from "../plugins/companion/daemon.ts";
+import { restingConnection } from "../plugins/companion/resting.ts";
 import { E2B, E2BError, inSandbox, PACE, unanswered } from "../plugins/companion/e2b.ts";
 import { standIn } from "./e2b.ts";
 
@@ -52,9 +54,17 @@ test("a session's agent works in a sandbox, through a sleep, until it is deleted
 		took("server");
 		await (await server.client(me, context)).root(async (ctx) => {
 			const make: any = withTicks(await ctx.get(Workspace, { workspace: pi }), "make");
-			const { thing } = await make.makeThing({ kind: Sandbox.name, name: "沙盒", input: {} }, ctx);
-			machine = thing;
-			const { workspace } = await make.makeWorkspace({ kind: SessionWorkspace.name, name: "s", input: { model: { provider, model: ids.model("faux-1"), thinking: "off" }, location: { kind: "scratch", machine: thing } } }, ctx);
+			const { workspace } = await make.makeWorkspace({ kind: SessionWorkspace.name, name: "s", input: { model: { provider, model: ids.model("faux-1"), thinking: "off" } } }, ctx);
+			const inside: any = withTicks(await ctx.get(Workspace, { workspace }), "make");
+			await assert.rejects(inside.makeThing({ kind: Sandbox.name, name: "沙盒", input: {} }, ctx), "nobody makes one by hand");
+			// As a start does it.
+			const thing: any = await server.host.root(async (root) => {
+				const { thing } = await (await root.get(Things, {})).make({ kind: Sandbox.name, workspace, name: "沙盒", input: {}, by: { kind: "person", person: me.person } } as never, root);
+				machine = thing as never;
+				const agents = await root.get(ThingsList, { workspace, kind: AgentKind.name, from: "here" } as never) as any, agent = idOf(AgentKind, ((await until(agents.list, ({ rows }: any) => rows.length > 0, root)) as any).rows[0])!;
+				await (withTicks(await root.get(AgentKind.contract, { workspace, thing: agent } as never), "configure") as any).moveLocation({ location: { machine: thing, folder: await machineHome(workspace, thing as never, root) } }, root);
+				return thing;
+			}, context);
 			took("sandbox and session");
 			const talk = await ctx.get(AgentConversation, { session: workspace, conversation: ROOT_MAIN }), { view }: any = withTicks(talk, "read");
 			const ask = async (text: string, answer: string) => {
@@ -84,7 +94,7 @@ test("a session's agent works in a sandbox, through a sleep, until it is deleted
 				for (const part of [/RESULT UNKNOWN/, /STILL BE RUNNING/, /pgrep/, /ask the person/]) assert.match(third, part);
 				assert.equal((await ask("look", "four")).trim(), "cut-off\nfinished", "it did go on, and once");
 			}
-			await (withTicks(await ctx.get(Workspace, { workspace: pi }), "move") as any).removeThing({ thing }, ctx);
+			await (withTicks(await ctx.get(Workspace, { workspace }), "move") as any).removeThing({ thing }, ctx);
 			for (let tries = 0; tries < 40 && (await e2b.state(sandbox).catch((error) => error.status)) !== 404; tries += 1) await new Promise((resolve) => setTimeout(resolve, 250));
 			await assert.rejects(e2b.state(sandbox), { status: 404 });
 			took("deleted");
@@ -102,24 +112,41 @@ test("it stays awake while a command runs, sleeps with nothing to do, and wakes 
 	Object.assign(PACE, real ? { idle: 20, letsGo: 10, again: 5, checks: 1 } : { idle: 4, letsGo: 2, again: 1, checks: 0.2 });
 	const e2b = service === undefined ? new E2B(process.env.E2B_API_KEY!) : new E2B(KEY, service.address), { sandbox } = await e2b.create("base", { by: "pi-roam-companion" });
 	const daemon = await daemonOf(piEnvDaemons().for({ platform: "linux", arch: "x64" })), wake = () => e2b.wake(sandbox);
-	const connection = new Connection({ transport: async (token, events, signal) => inSandbox(await wake(), daemon, token, events, signal, wake) });
+	// The server's own connection, where folders are watched, and a session's, where its agent works.
+	const { connection, stir } = restingConnection(Connection, wake, async () => daemon);
+	const { connection: session } = restingConnection(Connection, async () => {
+		const target = await wake();
+		stir();
+		return target;
+	}, async () => daemon);
 	try {
-		const { home } = await connection.info(), env = new RemoteExecutionEnv({ connection, id: "t", cwd: home });
+		const { home } = await connection.info(), env = new RemoteExecutionEnv({ connection, id: "t", cwd: home }), works = new RemoteExecutionEnv({ connection: session, id: "s", cwd: home });
 		const run = async (command: string) => {
 			let out = "";
-			const done: any = await env.exec(command, { onOutput: (text: string) => void (out += text) } as never, context);
+			const done: any = await works.exec(command, { onOutput: (text: string) => void (out += text) } as never, context);
 			assert.ok(done.ok, done.error?.message);
 			return out.trim();
 		};
 		assert.equal(await run(`sleep ${real ? 28 : 7}; echo through`), "through", "longer than the sandbox would run by itself, without a word");
+		// Somebody has a folder open all the while.
+		let changes = 0;
+		const watch: any = await env.watch([{ path: home }] as never, () => void (changes += 1), context);
+		assert.ok(watch.ok, watch.error?.message);
 		await asleep(e2b, sandbox);
-		await new Promise((resolve) => setTimeout(resolve, 1500));
+		await new Promise((resolve) => setTimeout(resolve, 4000));
 		assert.equal(await e2b.state(sandbox), "paused", "nothing wakes it by itself");
 		assert.equal(await run("echo back"), "back");
+		// It watches again, and hears of what happens there.
+		for (let tries = 0; changes === 0 && tries < 40; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+		const before = changes;
+		await run("echo new > new.txt");
+		for (let tries = 0; changes === before && tries < 40; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+		assert.ok(before > 0 && changes > before, `${before} ${changes}`);
+		await watch.value.stop(context);
 		if (service !== undefined) assert.equal(service.asked.filter((one) => one === "files").length, 1, "pi-env is brought once");
 	} finally {
 		Object.assign(PACE, before);
-		await connection.close();
+		await Promise.all([connection.close(), session.close()]);
 		await e2b.remove(sandbox);
 		await service?.close();
 		await rm(folder, { recursive: true, force: true });

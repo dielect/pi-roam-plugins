@@ -4,8 +4,8 @@ import { MachineEnvs } from "@earendil-works/pi-roam/v1/worker/environments";
 import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Sandbox, type SandboxId, type Way, Ways } from "./contract.ts";
 import { daemonOf } from "./daemon.ts";
-import { inSandbox } from "./e2b.ts";
 import { companion } from "./plugin.ts";
+import { restingConnection } from "./resting.ts";
 
 type Kept = { readonly connection: Connection; readonly http: ReturnType<typeof connectionFetch> };
 
@@ -21,9 +21,7 @@ class Connections {
 		// The connection outlives the call that first needed it.
 		const lasting: Context = { abortSignal: undefined, telemetry: context.telemetry, value: (key) => context.value(key), toString: () => "companion connection" };
 		const wake = () => chord(async (ctx): Promise<Way> => (await ctx.get(Ways, params)).wake(ctx), lasting);
-		const connection = new Connection({
-			transport: async (token, events, signal) => inSandbox(await wake(), await daemonOf(piEnvDaemons().for({ platform: "linux", arch: "x64" })), token, events, signal, wake),
-		});
+		const { connection } = restingConnection(Connection, wake, () => daemonOf(piEnvDaemons().for({ platform: "linux", arch: "x64" })));
 		const next = { connection, http: connectionFetch(connection) };
 		this.#kept.set(key, next);
 		return next;
