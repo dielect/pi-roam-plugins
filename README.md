@@ -6,7 +6,7 @@
 | --- | --- |
 | [`plugins/companion`](plugins/companion) | 把 [E2B](https://e2b.dev) 云沙盒当作一台机器，让会话在里面工作 |
 | [`plugins/whiteboard`](plugins/whiteboard) | 白板：agent 用图形、箭头、文字和手绘笔迹画图，手机上原生显示。和 Pi Roam 自带的画板是两样东西 |
-| [`plugins/cards`](plugins/cards) | 卡片，由 App 用原生界面显示：拿来看的指标、图表、表格和图片，拿来用的计算器、待办，可以一直留着 |
+| [`plugins/miniapps`](plugins/miniapps) | 小应用（mini app），由 App 用原生界面显示：拿来看的指标、图表、表格和图片，拿来用的计算器、待办，可以一直留着 |
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
@@ -36,23 +36,24 @@
 - 板上只存颜色的名字，日间和夜间各是什么颜色由 App 决定。
 - 有人在 App 里开着时，`look` 会带上手机上的画面。画面只在内存里，不落盘。
 - 只有 App 能画出来；Pi Roam 网页上只列出板上的文字。
+- 可以单独关掉：在 App 的“设置 › 插件”，或者 Pi Roam 网页的 Settings › Agent tools（还能按项目、按会话设）。关掉后 agent 只剩 `look`，画不了也改不了；已有的板照样能看。0.3.0 起。
 - 能看会话的人能看白板，能在会话里发消息的人能改。删掉会话，白板一起删。
 
-## 卡片
+## 小应用
 
 agent 写一段脚本，App 用系统原生控件显示：有的拿来看（指标、图表、表格、图片），有的拿来用（计算器、待办、表单）。
 
-- 工具有五个：`make` 做一张，由模型直接调用，所以人在 App 里看着它边写边画；它的说明约 9,000 个字符，随每次请求发给模型。其余四个在 codemode 里，用到才读：`edit` 改其中几处，`rewrite` 整个重写，`change` 改数据和图片，`look` 看现在的数据、手机上的画面和上报的错误。
+- 工具有五个：`make` 做一个，由模型直接调用，所以人在 App 里看着它边写边画；它的说明约 9,000 个字符，随每次请求发给模型。其余四个在 codemode 里，用到才读：`edit` 改其中几处，`rewrite` 整个重写，`change` 改数据和图片，`look` 看现在的数据、手机上的画面和上报的错误。
 - 组件是固定的一套（`live.ts` 的 `COMPONENTS`）：指标、图表、表格、图片、列表、按钮、开关、滑杆、分段、菜单、输入框、日期、仪表等。脚本只说用哪个、放什么，颜色、字号、间距、玻璃和动画都由 App 决定。
-- 脚本在没有网络、没有文件、没有定时器的环境里运行，只能读写自己这张卡片的数据。保存前先在服务器上试一遍：空的、有数据的、每个控件都点一次；手机上放不下、太挤、重点太多的也算错（`design.ts`）。有错就退回给 agent 改，不会保存。
-- 图片取自会话里的文件，压小后另存一份，原文件删了也还在；一张卡片最多 40 张。
-- 有人在 App 里正看着卡片时，`look` 会带上手机上的画面。画面只在内存里，不落盘。
-- 数据存在服务器上，人和 agent 共用。改卡片不丢数据：新版本只能加字段，不能删字段或改类型。留最近 50 个版本，可以恢复。
-- 卡片属于会话，会话删除时一起删；在 App 里点“保存卡片”以后就留在 Pi Roam 里，和会话无关。
+- 脚本在没有网络、没有文件、没有定时器的环境里运行，只能读写自己这个小应用的数据。保存前先在服务器上试一遍：空的、有数据的、每个控件都点一次；手机上放不下、太挤、重点太多的也算错（`design.ts`）。有错就退回给 agent 改，不会保存。
+- 图片取自会话里的文件，压小后另存一份，原文件删了也还在；一个小应用最多 40 张。
+- 有人在 App 里正看着小应用时，`look` 会带上手机上的画面。画面只在内存里，不落盘。
+- 数据存在服务器上，人和 agent 共用。改小应用不丢数据：新版本只能加字段，不能删字段或改类型。留最近 50 个版本，可以恢复。
+- 小应用属于会话，会话删除时一起删；在 App 里点“保存小应用”以后就留在 Pi Roam 里，和会话无关。
 - 只有 App 能显示和操作；Pi Roam 网页上只列出数据。
-- 不想要时，在 App 的“设置 › 插件”里关掉，或者在 Pi Roam 网页的 Settings › Agent tools 里按项目、按会话关。一个开关管全部工具；从下一次请求起 agent 就看不到它们，已有的卡片还在。
+- 不想要时，在 App 的“设置 › 插件”里关掉，或者在 Pi Roam 网页的 Settings › Agent tools 里按项目、按会话关。一个开关管全部工具；从下一次请求起 agent 就看不到它们，已有的小应用还在。
 
-0.3.0 起只有这一种卡片，以前单独的 `show` 去掉了，用它画过的卡片不再显示。0.4.0 起边写边画，App 也要更新；旧 App 照常显示写好的卡片。
+以前叫“卡片”（`shanhai.cards`，工具 `shanhai__cards__card__…`）。0.5.0 起插件、工具和说明都改名，agent 看到的是 mini app；没有做兼容，旧卡片不再显示，App 也要一起更新。
 
 ## 访问内网
 
@@ -107,11 +108,11 @@ npm test                                # 对着本机的假 E2B，不要密钥
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。卡片的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/cards/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；卡片的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。小应用的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；小应用的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
 
 `plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/cards/` 的是 `plugin.json` 和 `live.ts`。
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`。
 
 ## 许可证
 

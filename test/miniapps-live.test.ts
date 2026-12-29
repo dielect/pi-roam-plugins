@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { CodemodeSandbox } from "@earendil-works/pi-roam/v1/worker";
-import { checked, type Run } from "../plugins/cards/check.ts";
-import { applied, joined, Refusal } from "../plugins/cards/data.ts";
-import { flaws, wide } from "../plugins/cards/design.ts";
-import { EXAMPLES, MAKING } from "../plugins/cards/instructions.ts";
+import { checked, type Run } from "../plugins/miniapps/check.ts";
+import { applied, joined, Refusal } from "../plugins/miniapps/data.ts";
+import { flaws, wide } from "../plugins/miniapps/design.ts";
+import { EXAMPLES, MAKING } from "../plugins/miniapps/instructions.ts";
 
-const sample = (name: string) => readFileSync(new URL(`cards/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
+const sample = (name: string) => readFileSync(new URL(`miniapps/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
 const refused = (what: RegExp) => (error: unknown) => error instanceof Refusal && (what.test(error.message) || (console.error(error.message), false));
 const box = new CodemodeSandbox({ timeoutMs: 1000, tools: [] }), run: Run = (code) => box.execute(code) as never;
 test.after(() => box.close());
@@ -24,8 +24,8 @@ test("what agents are shown as good passes", async () => {
 	}
 });
 
-test("the first data is tried with the card", async () => {
-	const source = "export default { title: 't', data: { lists: { a: { n: 'number' } } }, view: ({ lists }) => Card(lists.a.length < 3 ? [] : [Text({ text: lists.a[0].n.toFixed(1) })]) }";
+test("the first data is tried with the mini app", async () => {
+	const source = "export default { title: 't', data: { lists: { a: { n: 'number' } } }, view: ({ lists }) => App(lists.a.length < 3 ? [] : [Text({ text: lists.a[0].n.toFixed(1) })]) }";
 	const ops = [1, null, 3].map((n, id) => ({ op: "add" as const, list: "a", id: `${id}`, fields: { n } }));
 	await checked(source, {}, NONE, run, at, { ops });
 	await assert.rejects(checked(source, {}, NONE, run, at, { ops: [...ops].reverse().map((op, id) => ({ ...op, id: `${id}`, fields: { n: id === 0 ? null : 1 } })) }), refused(/with its data now/));
@@ -33,7 +33,7 @@ test("the first data is tried with the card", async () => {
 });
 
 test("a picture there is none of is said", async () => {
-	const source = "export default { title: 't', view: () => Card([Image({ picture: 'lake' }), List({ children: [Row({ key: 1, title: 'a', picture: null })] })]) }";
+	const source = "export default { title: 't', view: () => App([Image({ picture: 'lake' }), List({ children: [Row({ key: 1, title: 'a', picture: null })] })]) }";
 	await assert.rejects(checked(source, {}, NONE, run, at, { pictures: new Set(["hill"]) }), refused(/no picture "lake"; it has hill/));
 	await checked(source, {}, NONE, run, at, { pictures: new Set(["lake"]) });
 });
@@ -41,7 +41,7 @@ test("a picture there is none of is said", async () => {
 test("what won't fit a phone, or shouts, is said", () => {
 	const part = (component: string, fields: object = {}, ...children: any[]) => ({ component, ...fields, ...(children.length === 0 ? {} : { children }) }) as any;
 	const says = (what: RegExp | undefined, ...children: any[]) => {
-		const found = flaws(part("Card", {}, ...children), "本周开销", true);
+		const found = flaws(part("App", {}, ...children), "本周开销", true);
 		if (what === undefined) assert.deepEqual(found, []); else assert.match(found.join("\n"), what);
 	};
 	const button = (title: string, more: object = {}) => part("Button", { title, tap: ["a"], ...more });
@@ -58,26 +58,26 @@ test("what won't fit a phone, or shouts, is said", () => {
 	says(/side by side/, part("Stack", { across: true }, ...["第一个按钮", "第二个按钮", "第三个按钮"].map((title) => button(title, { style: "glass", icon: "star" }))));
 	says(undefined, part("Stack", { across: true }, part("Text", { text: "很长的一行字会自己换行所以没有关系" }), part("Badge", { text: "推荐" })));
 	// What people wrote is theirs, however long.
-	assert.deepEqual(flaws(part("Card", {}, part("Text", { text: "字".repeat(900) })), "t", false), []);
+	assert.deepEqual(flaws(part("App", {}, part("Text", { text: "字".repeat(900) })), "t", false), []);
 	assert.equal(wide("ab中", 10), 21);
 });
 
 test("what is wrong is said where it is", async () => {
 	const wrong = (body: string, what: RegExp) => assert.rejects(checked(`export default { title: "t", ${body} }`, {}, NONE, run, at), refused(what));
 	await Promise.all([
-		wrong("view: () => Card([Button({ title: 'x', colour: 'red', tap: ['a'] })]), actions: { a: () => {} }", /Card\/0\/Button\/colour: unknown field/),
-		wrong("view: () => Card([Button({ title: 'x', tap: ['b'] })]), actions: { a: () => {} }", /no action "b"; there are a/),
-		wrong("view: () => Card(['words'])", /for words use Text/),
-		wrong("view: () => Card([Slider({ value: 1, min: 0, max: 2 })])", /either `tap` or `set`/),
-		wrong("view: () => Card([Slider({ value: 1, min: 0, max: 2, set: 'n' })])", /"n" is not in `local`/),
-		wrong("view: ({ lists }) => Card([Text({ text: lists.a[0].n })]), data: { lists: { a: { n: 'text' } } }", /view, with its data now: .*undefined/),
-		wrong("view: () => Card([Button({ title: 'x', tap: ['a'] })]), data: { lists: { l: { n: 'number' } } }, actions: { a: ({ lists }) => lists.l.add({ n: 'one' }) }", /action a: l\.n is a number, and "one" is none/),
-		wrong("view: () => Card([Button({ title: 'x', tap: ['a'] })]), actions: { a: () => fetch('https://example.com') }", /fetch/),
+		wrong("view: () => App([Button({ title: 'x', colour: 'red', tap: ['a'] })]), actions: { a: () => {} }", /App\/0\/Button\/colour: unknown field/),
+		wrong("view: () => App([Button({ title: 'x', tap: ['b'] })]), actions: { a: () => {} }", /no action "b"; there are a/),
+		wrong("view: () => App(['words'])", /for words use Text/),
+		wrong("view: () => App([Slider({ value: 1, min: 0, max: 2 })])", /either `tap` or `set`/),
+		wrong("view: () => App([Slider({ value: 1, min: 0, max: 2, set: 'n' })])", /"n" is not in `local`/),
+		wrong("view: ({ lists }) => App([Text({ text: lists.a[0].n })]), data: { lists: { a: { n: 'text' } } }", /view, with its data now: .*undefined/),
+		wrong("view: () => App([Button({ title: 'x', tap: ['a'] })]), data: { lists: { l: { n: 'number' } } }, actions: { a: ({ lists }) => lists.l.add({ n: 'one' }) }", /action a: l\.n is a number, and "one" is none/),
+		wrong("view: () => App([Button({ title: 'x', tap: ['a'] })]), actions: { a: () => fetch('https://example.com') }", /fetch/),
 		wrong("view: () => { for (;;) {} }", /time/i),
-		wrong("view: () => Text({ text: 'x' })", /one Card/),
-		wrong("data: { lists: { l: { n: 'colour' } } }, view: () => Card([])", /data\/lists/),
+		wrong("view: () => Text({ text: 'x' })", /one App/),
+		wrong("data: { lists: { l: { n: 'colour' } } }, view: () => App([])", /data\/lists/),
 	]);
-	await assert.rejects(checked("export default { title: 't', view: () => Card([) }", {}, NONE, run, at), refused(/./));
+	await assert.rejects(checked("export default { title: 't', view: () => App([) }", {}, NONE, run, at), refused(/./));
 });
 
 test("changes of several at once lose nothing, and twice is once", () => {

@@ -13,6 +13,7 @@ import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/
 import { callAnswer, ids, owner, person, TEST_MODEL_PROVIDER, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { AboutBoards, type Flow, type Item, MOST, VERSION, Whiteboard } from "../plugins/whiteboard/contract.ts";
 import { type Box, change, erase, flow, heightOf, itemOf, linesOf, type Placed, put, Refusal } from "../plugins/whiteboard/layout.ts";
+import { BoardsKind } from "../plugins/whiteboard/switches.ts";
 import manifest from "../plugins/whiteboard/plugin.json" with { type: "json" };
 
 const LOGIN: Flow = {
@@ -147,7 +148,7 @@ async function world(script: any[], body: (it: any) => Promise<void>) {
 			const row = ((await until(list, (now: any) => now.rows.length > 0, ctx)) as any).rows[0];
 			return ctx.get(Whiteboard.contract, { workspace, thing: idOf(Whiteboard, row)! } as never) as Promise<any>;
 		};
-		await body({ server, me, as, say, boardOf, session, place });
+		await body({ server, me, pi, as, say, boardOf, session, place });
 	} finally {
 		await server.close(context);
 	}
@@ -242,9 +243,9 @@ test("only who may write in a session draws there, and nothing is left of a boar
 test("an agent looks at what it drew, with the app's picture where there is one", { timeout: 60_000 }, () => world([
 	runs('const { board: at } = await board.make({ name: "甲" }); await board.draw({ board: at, items: [{ kind: "text", id: "t", text: "字", x: 12, y: 12 }, { kind: "stroke", id: "s", points: [[10, 50], [40, 60], [80, 50]] }] }); return await board.look({ board: at });'),
 	"one",
-	runs("const rows = await tools.pi__things__workspace__things({}); const mine = (Array.isArray(rows) ? rows : rows.rows).find(({ kind }) => /whiteboard/.test(kind)); return await board.look({ board: mine.thing });"),
+	runs("const rows = await tools.pi__things__workspace__things({}); const mine = (Array.isArray(rows) ? rows : rows.rows).find(({ kind }) => /[._]whiteboard$/.test(kind)); return await board.look({ board: mine.thing });"),
 	"two",
-	runs("const rows = await tools.pi__things__workspace__things({}); const mine = (Array.isArray(rows) ? rows : rows.rows).find(({ kind }) => /whiteboard/.test(kind)); return await board.draw({ board: mine.thing, items: [{ kind: 'text', text: 'x' }] });"),
+	runs("const rows = await tools.pi__things__workspace__things({}); const mine = (Array.isArray(rows) ? rows : rows.rows).find(({ kind }) => /[._]whiteboard$/.test(kind)); return await board.draw({ board: mine.thing, items: [{ kind: 'text', text: 'x' }] });"),
 	"three",
 ], async (it) => {
 	const [plain] = await it.say("one");
@@ -258,4 +259,31 @@ test("an agent looks at what it drew, with the app's picture where there is one"
 	assert.match(words(seen), /as the person's phone shows it now/);
 	const bad = (await it.say("three")).at(-1);
 	assert.match(words(bad), /needs x and y, or `near`/, "and learns what is wrong with a call");
+}));
+
+test("switched off, agents draw on none, may still look, and boards stay", { timeout: 60_000 }, () => world([
+	runs('const { board: at } = await board.make({ name: "甲" }); await board.draw({ board: at, items: [{ kind: "text", id: "n", text: "字", x: 12, y: 12 }] }); store("at", at); return at;'), "one",
+	runs(`const names = Object.keys(tools).filter((name) => name.startsWith("${TOOL}")), at = load("at"); let tried = "drew"; try { await board.draw({ board: at, items: [{ kind: "text", text: "又", x: 12, y: 60 }] }); } catch (error) { tried = String(error); } return { names, tried, items: (await board.look({ board: at })).items.length };`), "two",
+	runs('return await board.erase({ board: load("at"), ids: ["n"] });'), "three",
+], async (it) => {
+	assert.ok(!(await it.say("one"))[0].isError);
+	const flip = (on: boolean) => it.as(it.me, async (ctx: any) => {
+		const { list }: any = await ctx.get(ThingsList, { workspace: it.pi, kind: BoardsKind.name, from: "" } as never), { rows }: any = await until(list, (now: any) => now.rows.length > 0, ctx);
+		assert.equal(rows.length, 1, "one for everybody, there from the start");
+		return (withTicks(await ctx.get(BoardsKind.contract, { workspace: it.pi, thing: rows[0].thing } as never), "edit" as never) as any).switchTool({ tool: "boards", on }, ctx);
+	});
+	assert.deepEqual(await flip(false), ["boards"]);
+	const off = await it.say("two"), last = off.at(-1), said = words(last);
+	assert.ok(!last.isError, said);
+	assert.match(said, new RegExp(`names.{0,8}\\[\\\\*"${TOOL}look\\\\*"\\]`), "looking is all there is");
+	assert.doesNotMatch(said, /drew/);
+	assert.match(said, /items\\*": ?1/);
+	await it.as(it.me, async (ctx: any) => {
+		const ref = await it.boardOf(ctx);
+		await until(ref.state, (state: any) => state.kind !== "loading", ctx);
+		assert.equal((await (withTicks(ref, "read" as never) as any).readItems({}, ctx)).items.length, 1);
+	});
+	assert.deepEqual(await flip(true), []);
+	const again = (await it.say("three")).at(-1);
+	assert.ok(!again.isError, words(again));
 }));

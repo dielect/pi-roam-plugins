@@ -6,7 +6,7 @@ export default {
 	title: "计算器",
 	icon: "plus.forwardslash.minus",
 	local: { shown: "0", before: null, sign: null, fresh: true },
-	view: ({ local }) => Card([
+	view: ({ local }) => App([
 		Text({ text: local.shown, style: "display", align: "trailing" }),
 		Grid({ columns: 4, children: keys.map((key) => Button({ title: key, style: key === "=" ? "prominent" : "glass", on: key === local.sign && local.fresh, tap: ["press", key] })) }),
 	]),

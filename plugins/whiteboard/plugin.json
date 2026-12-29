@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.whiteboard",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Whiteboard",
 	"description": "Agents draw diagrams, annotated pictures and sketches on native boards, which the iPhone app shows in the conversation.",
 	"icon": "edit",

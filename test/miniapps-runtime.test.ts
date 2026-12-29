@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { loadText, runtimeText } from "../plugins/cards/runtime.ts";
+import { loadText, runtimeText } from "../plugins/miniapps/runtime.ts";
 
-const NAMES = ["Card", "Text", "Grid", "Button", "Segments", "List", "Row", "Field"];
-/** A card as its sandbox has it, spoken to in JSON alone, as from outside. */
+const NAMES = ["App", "Text", "Grid", "Button", "Segments", "List", "Row", "Field"];
+/** A mini app as its sandbox has it, spoken to in JSON alone, as from outside. */
 function open(source: string) {
 	const context = createContext({});
 	runInContext(runtimeText(NAMES), context);
 	const told = runInContext(loadText(source), context);
-	const call = (name: string, ...args: unknown[]) => JSON.parse(runInContext(`JSON.stringify(__card.${name}(...${JSON.stringify(args)})) ?? "null"`, context));
+	const call = (name: string, ...args: unknown[]) => JSON.parse(runInContext(`JSON.stringify(__app.${name}(...${JSON.stringify(args)})) ?? "null"`, context));
 	return { told, call };
 }
-const sample = (name: string) => open(readFileSync(new URL(`cards/${name}.js`, import.meta.url), "utf8"));
+const sample = (name: string) => open(readFileSync(new URL(`miniapps/${name}.js`, import.meta.url), "utf8"));
 const now = "2026-12-28T09:00:00+08:00";
 
 test("a calculator counts on the phone alone", () => {
@@ -56,9 +56,9 @@ test("a list tells what changed, row by row", () => {
 
 test("showing changes nothing and asks nobody", () => {
 	const given = { lists: { a: [{ id: "1", n: 1 }] }, values: {}, local: {}, now };
-	const asking = open("export default { title: 't', view: () => { ask('x'); return Card([]); } }");
+	const asking = open("export default { title: 't', view: () => { ask('x'); return App([]); } }");
 	assert.throws(() => asking.call("view", given), /only in an action/);
-	const changing = open("'use strict'; export default { title: 't', data: { lists: { a: { n: 'number' } } }, view: ({ lists }) => { lists.a[0].n = 2; return Card([]); } }");
+	const changing = open("'use strict'; export default { title: 't', data: { lists: { a: { n: 'number' } } }, view: ({ lists }) => { lists.a[0].n = 2; return App([]); } }");
 	assert.throws(() => changing.call("view", given), /read only|read-only/);
 	assert.throws(() => open("const a = 1;"), /export default/);
 	assert.throws(() => sample("todos").call("act", "constructor", [], given, "s"), /no action/);

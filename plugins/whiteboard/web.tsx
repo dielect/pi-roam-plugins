@@ -1,13 +1,24 @@
 import { Stack, Text } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { EditIcon, type ThingViewProps, thingPage, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { CheckRow, EditIcon, type ThingViewProps, thingPage, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
 import { Whiteboard, WhiteboardView } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { BoardsKind, SWITCHES } from "./switches.ts";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, Whiteboard, { title: messages.message("kindTitle"), icon: EditIcon, views: [{ id: WhiteboardView, title: messages.message("view"), area: "main", component: Words, read: ["elements"] }] });
 	thingMention(self, Whiteboard, { title: messages.message("kindTitle"), icon: EditIcon });
+	switchesPage(self, BoardsKind, {
+		makeRow: CheckRow,
+		title: messages.message("toolsTitle"),
+		icon: EditIcon,
+		switches: SWITCHES,
+		note: messages.message("toolsNote"),
+		hiddenLine: messages.message("toolsHidden"),
+		labels: { boards: { label: messages.message("toolBoards") } },
+	});
 	self.contribute(Translations, messages.translations);
 });
 

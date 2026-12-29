@@ -6,7 +6,7 @@ import { whiteboard } from "./plugin.ts";
 
 export { messages } from "./messages.ts";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 /** What a board and a call hold at most. */
 export const MOST = { elements: 2_000, points: 100_000, letters: 100_000, perCall: 200, perStroke: 500, perText: 2_000, picture: 400 * 1024 };

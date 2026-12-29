@@ -5,7 +5,7 @@ export default {
 	local: { part: "全部", name: "" },
 	view: ({ lists, local }) => {
 		const left = lists.todos.filter((todo) => !todo.done), shown = local.part === "全部" ? lists.todos : left;
-		return Card([
+		return App([
 			Text({ text: left.length === 0 ? "都做完了" : `还剩 ${left.length} 项`, tone: "quiet" }),
 			Segments({ value: local.part, options: ["全部", "未完成"], set: "part" }),
 			List({ empty: "没有待办", move: "move", children: shown.map((todo) => Row({ key: todo.id, title: todo.name, note: todo.day, check: todo.done, tap: ["toggle", todo.id], remove: ["remove", todo.id] })) }),

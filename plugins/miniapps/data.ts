@@ -1,4 +1,4 @@
-// What a change makes of a card's data, and what is refused. Pure.
+// What a change makes of a mini app's data, and what is refused. Pure.
 import { type Data, MOST, type Op, type Row, type Type, type Value } from "./live.ts";
 
 /** In words its author can act on. */
@@ -79,13 +79,13 @@ export function applied(data: Data, now: Now, ops: readonly Op[]): Now {
 		}
 	}
 	const rows = [...lists.values()].flat();
-	if (rows.length > MOST.rows) no(`a card holds ${MOST.rows} rows at most, and this would make ${rows.length}`);
-	if (Buffer.byteLength(JSON.stringify(rows)) > MOST.bytes) no(`a card holds ${MOST.bytes / 1024 / 1024} MB of data at most`);
+	if (rows.length > MOST.rows) no(`a mini app holds ${MOST.rows} rows at most, and this would make ${rows.length}`);
+	if (Buffer.byteLength(JSON.stringify(rows)) > MOST.bytes) no(`a mini app holds ${MOST.bytes / 1024 / 1024} MB of data at most`);
 	return { rows, values: [...values].map(([name, value]) => ({ name, value })) };
 }
 /** What each value is that nobody set yet. */
 export const started = (data: Data, values: readonly Value[]): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(data.values ?? {}).map(([name, { start }]) => [name, start ?? null])), ...Object.fromEntries(values.map(({ name, value }) => [name, value])) });
-/** As a card's own code gets it. */
+/** As a mini app's own code gets it. */
 export const given = (data: Data, { rows, values }: Now): { lists: Record<string, object[]>; values: Record<string, unknown> } => ({
 	lists: Object.fromEntries(Object.keys(data.lists ?? {}).map((list) => [list, rows.filter((row) => row.list === list).sort((a, b) => a.at - b.at).map(({ id, fields }) => ({ ...fields, id }))])),
 	values: started(data, values),

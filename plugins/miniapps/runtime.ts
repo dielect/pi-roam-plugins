@@ -1,4 +1,4 @@
-// What runs a card's definition: the same text in the server's sandbox, which checks it, and in the app, which shows it. It
+// What runs a mini app's definition: the same text in the server's sandbox, which checks it, and in the app, which shows it. It
 // is given data and gives back what to show and what to change, and there is nothing else it could reach.
 
 /** Kept free of everything outside itself: it goes to its sandboxes as text. */
@@ -61,7 +61,7 @@ function runtime(names: readonly string[]) {
 	};
 	const state = (given: any) => ({ lists: { ...given.lists }, values: { ...given.values }, local: { ...copy(made.local ?? {}), ...given.local }, now: given.now });
 
-	scope.__card = {
+	scope.__app = {
 		load: (definition: any) => { made = definition; return { title: made.title, icon: made.icon ?? null, data: made.data ?? {}, local: made.local ?? {}, actions: Object.keys(made.actions ?? {}), tile: typeof made.tile === "function" }; },
 		view: (given: any) => made.view(freeze(copy(state(given)))),
 		tile: (given: any) => (made.tile === undefined ? null : made.tile(freeze(copy(state(given))))),
@@ -88,11 +88,11 @@ function runtime(names: readonly string[]) {
 	};
 }
 
-/** The runtime as text, for a sandbox to run once before anything of a card. */
+/** The runtime as text, for a sandbox to run once before anything of a mini app. */
 export const runtimeText = (names: readonly string[]) => `(${runtime.toString()})(${JSON.stringify(names)});`;
 /** A definition as text that hands itself to the runtime. */
 export const loadText = (source: string) => {
 	const from = source.search(/\bexport\s+default\b/);
-	if (from < 0) throw new Error("a card's source is `export default { … }`");
-	return `(() => { ${source.slice(0, from)}\nreturn __card.load(${source.slice(from).replace(/^export\s+default\s*/, "").replace(/;\s*$/, "")}\n); })()`;
+	if (from < 0) throw new Error("a mini app's source is `export default { … }`");
+	return `(() => { ${source.slice(0, from)}\nreturn __app.load(${source.slice(from).replace(/^export\s+default\s*/, "").replace(/;\s*$/, "")}\n); })()`;
 };

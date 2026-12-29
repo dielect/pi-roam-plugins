@@ -1,12 +1,18 @@
 import { defineFacet, forbidden } from "@earendil-works/pi-roam/v1";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { AboutBoards, type BoardId, MOST, type Picture, VERSION, Whiteboard } from "./contract.ts";
 import { inRegion, problemsOf } from "./layout.ts";
+import { whiteboard } from "./plugin.ts";
 import { Boards, serveBoards } from "./store.ts";
+import { BoardsKind, SWITCHES } from "./switches.ts";
 
+const Switches = whiteboard.thingValue(BoardsKind, "switches", { ...switchesValue(SWITCHES), version: 1 });
 const FIRST = { rev: 0, height: 200 };
 
 export default defineFacet((host) => {
+	serveToolSwitches(host, BoardsKind, SWITCHES, Switches);
 	host.serve(AboutBoards, (_params, principal) => {
 		if (principal.kind !== "person") throw forbidden("whiteboard: for people only");
 		return { version: async () => VERSION };

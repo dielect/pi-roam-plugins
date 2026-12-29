@@ -1,7 +1,7 @@
-// What makes a card hard to read on a phone, said to its author before anybody sees it. It only holds against a card what is
+// What makes a mini app hard to read on a phone, said to its author before anybody sees it. It only holds against a mini app what is
 // sure to look wrong; the rest is told in the instructions and seen in the picture `look` gives.
 
-/** How wide a card is within, in points, on the narrowest phone there is. */
+/** How wide a mini app is within, in points, on the narrowest phone there is. */
 const WIDE = 320, GAP = 10;
 /** About how wide words are: a Chinese letter is as wide as it is high, a Latin one about half of that. */
 export const wide = (text: string, size: number): number => [...text].reduce((sum, letter) => sum + (letter.codePointAt(0)! > 0x2e7f ? size : size * 0.55), 0);
@@ -10,7 +10,7 @@ const short = (text: string) => JSON.stringify(text.length > 24 ? `${text.slice(
 type Part = { readonly component: string; readonly children?: readonly Part[]; readonly [field: string]: any };
 
 /** `bare`: with no data, when all it says is its author's own words and not what people wrote. */
-export function flaws(card: Part, title: string, bare: boolean): string[] {
+export function flaws(app: Part, title: string, bare: boolean): string[] {
 	const found = new Set<string>(), all: Part[] = [];
 	const no = (text: string) => void found.add(text);
 	const walk = (part: Part, room: number, parents: readonly string[]) => {
@@ -43,7 +43,7 @@ export function flaws(card: Part, title: string, bare: boolean): string[] {
 			case "Text":
 				if (part.style === "display" && wide(part.text, 46) * 0.45 > room) no(`${short(part.text)} is too long for style "display", which is for one number or word`);
 				if (part.style === "title" && wide(part.text, 18) > room * 2) no(`${short(part.text)} is too long for style "title"`);
-				if (bare && part.style !== "code" && [...part.text].length > 280) no(`the text ${short(part.text)} has ${[...part.text].length} letters: a card says what counts in a sentence or two, the rest belongs in your answer`);
+				if (bare && part.style !== "code" && [...part.text].length > 280) no(`the text ${short(part.text)} has ${[...part.text].length} letters: a mini app says what counts in a sentence or two, the rest belongs in your answer`);
 				break;
 			case "Section":
 				if (parents.includes("Section")) no("a Section within a Section: one level of them is enough");
@@ -63,13 +63,13 @@ export function flaws(card: Part, title: string, bare: boolean): string[] {
 		const columns = part.component === "Grid" ? part.columns : part.component === "Bar" ? Math.max(1, children.length) : 1;
 		for (const child of children) walk(child, (room - GAP * (columns - 1)) / columns, [...parents, part.component]);
 	};
-	walk(card, WIDE, []);
+	walk(app, WIDE, []);
 	const of = (component: string, holds: (part: Part) => boolean = () => true) => all.filter((part) => part.component === component && holds(part)).length;
 	if (of("Button", ({ style }) => style === "prominent") > 1) no("more than one prominent button: only what is done most is prominent");
 	if (of("Text", ({ style }) => style === "display") > 2) no('more than two texts of style "display": only what counts most is that large');
 	if (all.filter(({ motion }) => motion !== undefined).length > 2) no("more than two things that keep moving: motion is for what is going on right now");
-	if ((card.children ?? []).length > 10) no(`${card.children!.length} things directly in the Card: group what belongs together in Sections, or show less`);
-	const first = card.children?.[0];
-	if (first?.component === "Text" && first.text.trim() === title.trim()) no("the first line says the title again, which the app shows above it");
+	if ((app.children ?? []).length > 10) no(`${app.children!.length} things directly in the App: group what belongs together in Sections, or show less`);
+	const first = app.children?.[0];
+	if (first?.component === "Text" && first.text.trim() === title.trim()) no("the first line says the title again, which the phone shows above it");
 	return [...found].slice(0, 6);
 }

@@ -15,7 +15,7 @@ export const RUNTIME = runtimeText(Object.keys(COMPONENTS));
 /** What a control hands on, by its kind: one of what it may be. */
 const chosen = (part: any): unknown[] => (part.component === "Toggle" ? [!part.value] : ["Slider", "Stepper"].includes(part.component) ? [part.max ?? part.value] : ["Segments", "Menu"].includes(part.component) ? [part.options[0]] : part.component === "DatePicker" ? [part.value] : []);
 
-/** What is wrong with what a card shows, and all there is to tap. `pictures`: those it has, where that is to be held against it. */
+/** What is wrong with what a mini app shows, and all there is to tap. `pictures`: those it has, where that is to be held against it. */
 export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?: ReadonlySet<string>): { problems: string[]; taps: Tapped[] } {
 	const problems: string[] = [], taps: Tapped[] = [];
 	let count = 0;
@@ -29,7 +29,7 @@ export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?
 		if (typeof name !== "string" || !Object.hasOwn(COMPONENTS, name)) return void problems.push(`${path}: ${JSON.stringify(part)?.slice(0, 80)} is no component; for words use Text`);
 		const wrong = checkValue(COMPONENTS[name], part);
 		if (wrong !== undefined) return void problems.push(`${where}${wrong}`);
-		if (typeof part.picture === "string" && pictures?.has(part.picture) === false) problems.push(`${where}/picture: the card has no picture "${part.picture}"; it has ${[...pictures].join(", ") || "none"}: give it in \`pictures\``);
+		if (typeof part.picture === "string" && pictures?.has(part.picture) === false) problems.push(`${where}/picture: the mini app has no picture "${part.picture}"; it has ${[...pictures].join(", ") || "none"}: give it in \`pictures\``);
 		if ((name === "Row") !== (parent === "List")) problems.push(`${where}: a List has Rows, and nothing else has them`);
 		if (part.set !== undefined && !Object.hasOwn(told.local, part.set)) problems.push(`${where}/set: "${part.set}" is not in \`local\``);
 		if (["Toggle", "Slider", "Stepper", "Segments", "Menu", "DatePicker"].includes(name) && (part.tap === undefined) === (part.set === undefined)) problems.push(`${where}: give either \`tap\` or \`set\``);
@@ -43,19 +43,19 @@ export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?
 		}
 		children.forEach((child, at) => walk(child, `${where}/${at}/`, name));
 	};
-	if (root?.component !== "Card") problems.push("view gives one Card, with everything else in it");
+	if (root?.component !== "App") problems.push("view gives one App, with everything else in it");
 	else walk(root, "", "");
-	if (count > MOST.components) problems.push(`the card shows more than ${MOST.components} components: show less at once`);
+	if (count > MOST.components) problems.push(`the mini app shows more than ${MOST.components} components: show less at once`);
 	return { problems, taps };
 }
 
-/** A row that could be there, for a card that begins empty. */
+/** A row that could be there, for a mini app that begins empty. */
 const likely = { text: "例", number: 1, bool: false, date: "2026-01-31" } as const;
 
-/** What a card already has, or is given with its first version. */
+/** What a mini app already has, or is given with its first version. */
 export type Beside = { readonly pictures?: ReadonlySet<string>; readonly ops?: readonly Op[] };
 /**
- * The definition as it is kept, or a refusal that says what to do better. `before`: what the card kept so far; `now`: its
+ * The definition as it is kept, or a refusal that says what to do better. `before`: what the mini app kept so far; `now`: its
  * data. It is shown as it would be now, empty, and with a row in every list, and each different thing in it is tapped.
  */
 export async function checked(source: string, before: Data, was: Now, run: Run, at: string, { pictures = new Set(), ops = [] }: Beside = {}): Promise<{ definition: Definition; data: Data }> {
@@ -65,13 +65,13 @@ export async function checked(source: string, before: Data, was: Now, run: Run, 
 		if (!answer.ok) throw new Refusal(answer.error.message);
 		return JSON.parse(String(answer.value));
 	};
-	const told: Told = await ask("{ ...__told, title: __told.title, view: typeof __card.view }");
+	const told: Told = await ask("{ ...__told, title: __told.title, view: typeof __app.view }");
 	if (typeof told.title !== "string" || told.title.length < 1 || told.title.length > 60) throw new Refusal("title: a name of 1 to 60 letters");
 	const wrong = checkValue(Data, told.data);
 	if (wrong !== undefined) throw new Refusal(`data${wrong}: lists: { name: { field: "text" | "number" | "bool" | "date" } }, values: { name: { type, start } }`);
 	const data = joined(before, told.data as Data), now = ops.length === 0 ? was : applied(data, was, ops), rows = Object.entries(data.lists ?? {}).map(([list, fields]) => ({ list, id: "example", at: 1, fields: Object.fromEntries(Object.entries(fields).map(([field, type]) => [field, likely[type]])) }));
 	const states = [given(data, now), given(data, { rows: [], values: [] }), given(data, { rows: [...rows, ...rows.map((row) => ({ ...row, id: "another", at: 2 }))], values: [] })].map((one) => ({ ...one, local: {}, now: at }));
-	const views = await ask(`${JSON.stringify(states)}.map((state) => { try { return { view: __card.view(state), tile: __card.tile(state) }; } catch (error) { return { error: String(error?.message ?? error) }; } })`);
+	const views = await ask(`${JSON.stringify(states)}.map((state) => { try { return { view: __app.view(state), tile: __app.tile(state) }; } catch (error) { return { error: String(error?.message ?? error) }; } })`);
 	const all: { tapped: Tapped; state: number }[] = [];
 	const when = ["with its data now", "with no data", "with two rows in every list"];
 	for (const [state, { view, tile, error }] of views.entries()) {
@@ -84,7 +84,7 @@ export async function checked(source: string, before: Data, was: Now, run: Run, 
 		// The hundredth row does what the first does.
 		for (const tapped of taps) if (!all.some((one) => one.state === state && one.tapped.where.replace(/\/\d+\//g, "/") === tapped.where.replace(/\/\d+\//g, "/") && one.tapped.name === tapped.name)) all.push({ tapped, state });
 	}
-	const done = await ask(`${JSON.stringify(all.map(({ tapped, state }) => [state, tapped.name, tapped.args]))}.map(([state, name, args]) => { try { return __card.act(name, args, ${JSON.stringify(states)}[state], "try"); } catch (error) { return { error: String(error?.message ?? error) }; } })`);
+	const done = await ask(`${JSON.stringify(all.map(({ tapped, state }) => [state, tapped.name, tapped.args]))}.map(([state, name, args]) => { try { return __app.act(name, args, ${JSON.stringify(states)}[state], "try"); } catch (error) { return { error: String(error?.message ?? error) }; } })`);
 	for (const [index, { ops, error }] of done.entries()) {
 		const { tapped, state } = all[index]!, where = `${tapped.where}, ${when[state]}, action ${tapped.name}`;
 		if (error !== undefined) throw new Refusal(`${where}: ${error}`);

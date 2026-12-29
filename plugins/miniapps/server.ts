@@ -1,0 +1,65 @@
+import { defineFacet, forbidden } from "@earendil-works/pi-roam/v1";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
+import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
+import { MiniAppsKind, SWITCHES } from "./contract.ts";
+import { type About, AboutApps, type AppId, type Fault, LiveApp, MOST, type Screen, VERSION } from "./live.ts";
+import { miniapps } from "./plugin.ts";
+import { LiveApps, serveLiveApps } from "./store.ts";
+
+const Switches = miniapps.thingValue(MiniAppsKind, "switches", { ...switchesValue(SWITCHES), version: 1 });
+const NONE: About = { version: 0, rev: 0, title: "", icon: "", source: "", data: {} };
+
+export default defineFacet((host) => {
+	serveToolSwitches(host, MiniAppsKind, SWITCHES, Switches);
+	host.serve(AboutApps, (_params, principal) => {
+		if (principal.kind !== "person") throw forbidden("mini apps: for people only");
+		return { version: async () => VERSION };
+	});
+	serveLiveApps(host);
+	/** What the app last saw of each: how it looks, and what went wrong. It goes when this server stops. */
+	const screens = new Map<AppId, Screen>(), faults = new Map<AppId, Fault[]>();
+	thingServer(host, LiveApp, {
+		implement: ({ thing: app, caller, self }) => {
+			const store = self.get(LiveApps, {}), about = self.liveQuery(store.about.of, { app }, { first: 1 });
+			const now = async (ctx: any): Promise<About> => (await store.about.of.page({ app }, 1, ctx)).items[0] ?? NONE;
+			const wrote = <T>(done: T): T => { faults.delete(app); return done; };
+			return {
+				about: () => self.derive([about], ([{ rows }]) => (rows[0] ?? NONE) as never),
+				rows: () => self.list("rows", [[store.rows.of, { app }]]).value,
+				values: () => self.list("values", [[store.values.of, { app }]]).value,
+				pictures: () => self.list("pictures", [[store.pictures.of, { app }]]).value,
+				writeVersion: async (definition, ctx) => wrote(await store.writeVersion({ app, author: caller, definition }, ctx)),
+				restore: async ({ version }, ctx) => wrote(await store.restore({ app, author: caller, version }, ctx)),
+				apply: ({ ops }, ctx) => store.apply({ app, ops }, ctx),
+				readAll: async (ctx) => ({ about: await now(ctx), rows: [...(await store.rows.of.page({ app }, MOST.rows, ctx)).items], values: [...(await store.values.of.page({ app }, 1000, ctx)).items], pictures: [...(await store.pictures.of.page({ app }, MOST.pictures, ctx)).items] }),
+				versions: (ctx) => store.versions({ app }, ctx),
+				report: async (fault, ctx) => {
+					const known = faults.get(app) ?? [];
+					if ((await now(ctx)).version !== fault.version || known.length >= 10 || known.some(({ text }) => text === fault.text)) return false;
+					faults.set(app, [...known, fault]);
+					return true;
+				},
+				faults: async () => faults.get(app) ?? [],
+				putPicture: (picture, ctx) => store.putPicture({ app, picture }, ctx),
+				removePicture: ({ id }, ctx) => store.removePicture({ app, id }, ctx),
+				readPicture: ({ id, stamp }, ctx) => store.readPicture({ app, id, stamp }, ctx),
+				seen: async (screen, ctx) => {
+					// Of another state than this, or no picture at all, it is of no use.
+					if (caller.kind !== "person" || !screen.data.startsWith(screen.type === "image/png" ? "iVBORw0KGgo" : "/9j/") || (await now(ctx)).rev !== screen.rev) return false;
+					screens.set(app, screen);
+					return true;
+				},
+				screen: async (ctx) => {
+					const last = screens.get(app);
+					return last !== undefined && last.rev === (await now(ctx)).rev ? last : null;
+				},
+			};
+		},
+		deleted: async (app, ctx) => {
+			screens.delete(app);
+			faults.delete(app);
+			await (await ctx.get(LiveApps, {})).drop({ app }, ctx);
+		},
+	});
+});

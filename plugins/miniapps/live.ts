@@ -1,10 +1,10 @@
-// A card: its definition, which an agent writes, and its data and pictures, which people and agents share. One that is only
+// A mini app: its definition, which an agent writes, and its data and pictures, which people and agents share. One that is only
 // looked at is one without any actions.
 import {
 	type Address, arr, bool, editor, EpochMs, type IdOf, int, lit, listOf, map, method, nullable, num, obj, oneOf, opt, participant, Server, type Static, str, union, unknown, viewer,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
-import { cards } from "./plugin.ts";
+import { miniapps } from "./plugin.ts";
 
 export type { Address };
 export const MOST = { source: 256 * 1024, rows: 5000, bytes: 1024 * 1024, perCall: 500, components: 3000, versions: 50, text: 4000, pictures: 40, picture: 400 * 1024 };
@@ -19,15 +19,15 @@ const Motion = opt(oneOf("pulse", "bounce", "spin", "breathe"));
 /** Either `tap`, an action that gets the new value last, or `set`, the name of something `local` that becomes it. */
 const BOUND = { tap: opt(Tap), set: opt(Name) };
 
-/** All a card is built of. The app draws each with the system's own; how it looks by day and night is the app's alone. */
+/** All a mini app is built of. The app draws each with the system's own; how it looks by day and night is the app's alone. */
 export const COMPONENTS: Readonly<Record<string, any>> = {
-	Card: part("Card", { children: Children }),
+	App: part("App", { children: Children }),
 	Stack: part("Stack", { across: opt(bool()), align: opt(oneOf("leading", "center", "trailing")), children: Children }),
 	Grid: part("Grid", { columns: int({ min: 1, max: 6 }), children: Children }),
 	Section: part("Section", { title: opt(Short), note: opt(Short), children: Children }),
 	Bar: part("Bar", { children: Children }),
 	Divider: part("Divider", {}),
-	/** One of the card's own pictures, by its id. `own`: as it is; `round`: a face, or a sign. */
+	/** One of the mini app's own pictures, by its id. `own`: as it is; `round`: a face, or a sign. */
 	Image: part("Image", { picture: Name, about: opt(Short), shape: opt(oneOf("own", "wide", "square", "round")) }),
 	Text: part("Text", { text: Words, style: opt(oneOf("body", "title", "note", "display", "code")), tone: opt(Tone), align: opt(oneOf("leading", "center", "trailing")) }),
 	Icon: part("Icon", { name: Symbol, size: opt(oneOf("small", "medium", "large")), tone: opt(Tone), motion: Motion }),
@@ -83,13 +83,13 @@ const Base64 = str({ max: Math.ceil(MOST.picture / 3) * 4 });
 export const Screen = obj({ rev: int(), type: oneOf("image/png", "image/jpeg"), data: Base64, dark: bool(), part: bool() });
 export type Screen = Static<typeof Screen>;
 
-/** A picture as its card names it. It is the card's own, as its file may go with the session. `stamp`: another once it is replaced. */
+/** A picture as its mini app names it. It is the mini app's own, as its file may go with the session. `stamp`: another once it is replaced. */
 export const PictureAbout = obj({ id: Name, stamp: int(), width: int(), height: int() });
 export type PictureAbout = Static<typeof PictureAbout>;
 export const Picture = obj({ id: Name, type: str({ max: 40 }), width: int(), height: int(), data: Base64 });
 export type Picture = Static<typeof Picture>;
 
-export const LiveCard = cards.thing("card", {
+export const LiveApp = miniapps.thing("miniapp", {
 	version: 1,
 	make: { atLeast: editor },
 	state: {
@@ -125,10 +125,10 @@ export const LiveCard = cards.thing("card", {
 	},
 	input: obj({}),
 });
-export const LiveCardView = cards.view("card");
-export type CardId = IdOf<typeof LiveCard>;
-export const CardId = str<CardId>();
+export const LiveAppView = miniapps.view("miniapp");
+export type AppId = IdOf<typeof LiveApp>;
+export const AppId = str<AppId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "0.4.0";
-export const AboutCards = cards.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
+export const VERSION = "0.5.0";
+export const AboutApps = miniapps.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
