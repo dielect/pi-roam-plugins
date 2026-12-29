@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "shanhai.images",
+	"version": "0.1.0",
+	"title": "Image model",
+	"description": "Gives Pi Roam's own image tool a model of a server of your own, which speaks OpenAI's image API. Chosen in the iPhone app.",
+	"icon": "auto_awesome",
+	"requires": ["pi.providers", "pi.secrets"]
+}

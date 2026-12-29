@@ -8,6 +8,7 @@
 | [`plugins/whiteboard`](plugins/whiteboard) | 白板：agent 用图形、箭头、文字和手绘笔迹画图，手机上原生显示。和 Pi Roam 自带的画板是两样东西 |
 | [`plugins/miniapps`](plugins/miniapps) | 小应用（mini app），由 App 用原生界面显示：拿来看的指标、图表、表格和图片，拿来用的计算器、待办，可以一直留着 |
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
+| [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
 
@@ -73,6 +74,16 @@ agent 写一段脚本，App 用系统原生控件显示：有的拿来看（指�
 - 写在对话里的密码会留在聊天记录里，也会发给模型。查找到的设备清单也一样。
 - 别的会话的 agent 可以给正在用内网的 agent 发消息。说明里要求它不照做，但服务器没有拦。
 
+## 生图模型
+
+Pi Roam 自带生图工具 `generate-images`，但内置的供应商里只有 OpenRouter 和 Radius 有生图模型，自己填地址接入的供应商只能聊天。装了这个插件，就能从自己的服务器里选一个模型给它用，不会多出第二个生图工具。
+
+- 只能选一个，在 App 的“设置 › 模型与供应商 › 生图模型”里选，只有 Pi Roam 的所有者能选。没选时，什么都不会多出来。
+- 服务器要有 OpenAI 的图片接口：`/images/generations`，带参考图时是 `/images/edits`。用聊天接口出图的模型还不行。
+- 用哪个生图模型由 agent 决定。同时接着 OpenRouter 或 Radius 时，它也可能用那边的；想用指定的，在话里说一声。
+- 插件拿不到别的供应商存在 Pi Roam 里的密钥，所以由 App 另给一份，存在 Pi Roam 的密钥库里，读不回来，只发给选它时的那个地址。
+- 每次只请求一次，失败不自动重试，免得重复扣费。
+
 ## 安装
 
 需要 Pi Roam **1.12.0**，由 owner 在它所在的电脑上运行：
@@ -108,11 +119,11 @@ npm test                                # 对着本机的假 E2B，不要密钥
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`。小应用的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；小应用的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`；生图模型的 `Choice` 对应 `bridge/images.ts`。小应用的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；小应用的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
 
 `plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`。
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/` 的是 `plugin.json` 和 `contract.ts`。
 
 ## 许可证
 
