@@ -5,7 +5,7 @@ import { CodemodeSandbox } from "@earendil-works/pi-roam/v1/worker";
 import { checked, type Run } from "../plugins/cards/check.ts";
 import { applied, joined, Refusal } from "../plugins/cards/data.ts";
 import { flaws, wide } from "../plugins/cards/design.ts";
-import { EXAMPLES, INSTRUCTIONS } from "../plugins/cards/instructions.ts";
+import { EXAMPLES, MAKING } from "../plugins/cards/instructions.ts";
 
 const sample = (name: string) => readFileSync(new URL(`cards/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
 const refused = (what: RegExp) => (error: unknown) => error instanceof Refusal && (what.test(error.message) || (console.error(error.message), false));
@@ -19,7 +19,7 @@ test("what is right passes, tapped everywhere", async () => {
 
 test("what agents are shown as good passes", async () => {
 	for (const { source, pictures = [] } of EXAMPLES) {
-		assert.ok(INSTRUCTIONS.includes(source));
+		assert.ok(MAKING.includes(source));
 		assert.ok((await checked(source, {}, NONE, run, at, { pictures: new Set(pictures) })).definition.title);
 	}
 });

@@ -58,7 +58,8 @@ const PICTURES = `export default {
 /** Each with the pictures it names. */
 export const EXAMPLES: readonly { readonly source: string; readonly pictures?: readonly string[] }[] = [{ source: LOOK }, { source: USE }, { source: PICTURES, pictures: ["lake", "hill", "town"] }];
 
-export const INSTRUCTIONS = [
+/** All it takes to write one: with the tool that makes them, as the model has that before it at all times. */
+export const MAKING = [
 	"A card is a script, `export default { title, icon?, data?, local?, view, tile?, actions? }`: `view(state)` gives what to show, an action changes the data when the person taps. One only to look at needs no `data`, `local` or `actions`. It shows in the conversation by itself, so don't open it. Write in the person's language, and only real data. Other clients don't show it: say the conclusion in your answer, too, without repeating the figures.",
 	`To look at:\n\`\`\`js\n${LOOK};\n\`\`\``,
 	`To use (\`icon\` is an SF Symbol; \`tile\` is its line among the cards the person keeps):\n\`\`\`js\n${USE};\n\`\`\``,
@@ -86,5 +87,11 @@ export const INSTRUCTIONS = [
 		"- Say what is there when nothing is: `empty` in words that tell what to do.",
 		"Compute in `view` rather than keep what follows from other data.",
 	].join("\n"),
-	"A card is tried before it is kept: empty, with data, with every control tapped, and for what won't fit a phone. What is wrong comes back in words, and nothing is kept: correct it and call again. Put the first data in `ops`, not in the script. Then look at it once, in a step of its own: if the person has the app open you get a picture of how it looks there. Improve what is crowded, cut off or out of balance, once or twice, not more. Change a card with edit (exact replacements); its data stays, and a field keeps its type. change changes data and pictures: do that, too, when the person tells you something the card should have.",
+	"The person watches it being drawn: write `title` and `icon` first, `view` before `tile` and `actions`, and in `view` what stands on top first. What is told in one piece (a List of rows from data, a Chart) comes once it is whole.",
+	"A card is tried before it is kept: empty, with data, with every control tapped, and for what won't fit a phone. What is wrong comes back in words, and nothing is kept: correct it and call again. Put the first data in `ops`, not in the script. Then look at it once, in a step of its own, with `tools.shanhai__cards__card__look({ card })` in code mode: if the person has the app open you get a picture of how it looks there. Improve what is crowded, cut off or out of balance, once or twice, not more. What changes a card is in code mode, too, in the namespace `shanhai__cards__card`: `edit` (exact replacements; its data stays, and a field keeps its type), `rewrite`, `change` (data and pictures: do that, too, when the person tells you something the card should have).",
 ].join("\n\n");
+
+/** Of the tools that go on with one, behind code mode. */
+export const INSTRUCTIONS =
+	"Cards are made with `shanhai__cards__card__make`, whose description says how a card's script is written; that holds for edit and rewrite, too. " +
+	"What is wrong with a change comes back in words, and the card stays as it was. After a change that shows, look at it once.";

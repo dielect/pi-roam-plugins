@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.cards",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"title": "Cards",
 	"description": "Agents make native cards in the iPhone app: figures, charts and pictures to look at, and small tools that people use and keep.",
 	"icon": "monitoring",

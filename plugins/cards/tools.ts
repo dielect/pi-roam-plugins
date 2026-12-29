@@ -6,7 +6,7 @@ import { checked, type Run } from "./check.ts";
 import { CardsKind, NAMESPACE, SWITCHES } from "./contract.ts";
 import { given } from "./data.ts";
 import { cards } from "./plugin.ts";
-import { DESCRIPTION, INSTRUCTIONS } from "./instructions.ts";
+import { DESCRIPTION, INSTRUCTIONS, MAKING } from "./instructions.ts";
 import { type Data, CardId, LiveCard, MOST, Op, type PictureAbout } from "./live.ts";
 import { prepared } from "./pictures.ts";
 
@@ -55,10 +55,13 @@ function gives(self: any): void {
 		return answered(done);
 	};
 	const toolsOf = (here: any) => [
+		// Offered to the model itself: what it writes reaches the app as it writes it, and the person sees the card come. A
+		// script's call would come at once, at its end. The source stands first, so that there is something to see soonest.
 		defineTool({
 			name: "make",
-			description: `Makes a card in your session, or in a place (${WORKSPACE_FROM}), with its first data in \`ops\` and its \`pictures\`. Answers \`{ card, version }\`. ${MAKER_NOTE}`,
-			parameters: obj({ workspace: opt(WorkspaceId), source: Source, ops: opt(Ops), pictures: Pictures }),
+			direct: true,
+			description: `${DESCRIPTION}\n\nMakes a card in your session, or in a place (\`workspace\`, ${WORKSPACE_FROM}). Call it yourself rather than from a script: the person sees the card being drawn as you write it. Answers \`{ card, version }\`. ${MAKER_NOTE}\n\n${MAKING}`,
+			parameters: obj({ source: Source, ops: opt(Ops), pictures: Pictures, workspace: opt(WorkspaceId) }),
 			structuredOutputSchema: obj({ card: CardId, version: unknown() }),
 			subject: about,
 			execute: async ({ workspace, source, ops = [], pictures = {} }, api, context) => {
@@ -72,7 +75,8 @@ function gives(self: any): void {
 					return done;
 				}, context) as { version: number };
 				made.set(card, Date.now());
-				return answered({ card, version });
+				// A script's calls keep their subject; the model's own say it here.
+				return { ...answered({ card, version }), details: { subject: { card } } };
 			},
 		}),
 		defineTool({
@@ -146,7 +150,7 @@ function gives(self: any): void {
 		const guarded = (tool: any) => ({
 			...tool,
 			name: `${NAMESPACE}__${tool.name}`,
-			namespace,
+			...(tool.direct === true ? {} : { namespace }),
 			execute: async (args: any, api: any, context: any) => {
 				if (ref.state.value.kind === "loading") await until(ref.state, (now: any) => now.kind !== "loading", context).catch(() => context.abortSignal?.throwIfAborted());
 				if (inEffect !== held.thing || ref.state.value.kind !== "live" || !ref.granted.has("use") || ref.disabled.value.includes(SWITCHES[0])) throw forbidden("cards are switched off here");

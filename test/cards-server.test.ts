@@ -86,6 +86,18 @@ test("an agent makes a card, a person uses it, and both have the same data", { t
 	});
 }));
 
+test("called by the model itself, so that the app sees it being written, it says which card it made", { timeout: 25_000 }, () => world([
+	callAnswer(`${TOOL}make`, { source: JSON.parse(TODOS), ops: [{ op: "add", list: "todos", id: "a", fields: { name: "甲" } }] }), "one",
+	callAnswer(`${TOOL}make`, { source: "export default { title: '坏的', view: () => Card([Text({ words: '字' })]) }" }), "two",
+], async (it) => {
+	const made = await it.say("one");
+	assert.ok(!made.isError, words(made));
+	await it.as(it.me, async (ctx: any) => assert.equal(made.details.subject.card, (await it.cardIn(ctx)).thing));
+	const wrong = await it.say("two");
+	assert.ok(wrong.isError);
+	assert.match(words(wrong), /Text\/text: missing/);
+}));
+
 test("kept, it is no longer the session's, whose agent may still change it, and it outlives the session", { timeout: 25_000 }, () => world([
 	runs(`const made = await card.make({ source: ${TODOS}, ops: [] }); store("card", made.card); return made;`), "one",
 	runs(`return await card.change({ card: load('card'), ops: [{ op: "add", list: "todos", id: "later", fields: { name: "后来" } }] });`), "two",
@@ -176,6 +188,7 @@ test("switched off, agents hear of no cards, and what was made stays", { timeout
 	runs(`const made = await card.make({ source: ${TODOS} }); store("card", made.card); return made;`), "one",
 	runs("return [Object.keys(tools).filter((name) => name.startsWith('shanhai__cards__card')), await card.look({ card: load('card') }).then(() => 'looked', String)];"), "two",
 	runs("return (await card.look({ card: load('card') })).title;"), "three",
+	callAnswer(`${TOOL}make`, { source: JSON.parse(TODOS) }), "four",
 ], async (it) => {
 	const made = await it.say("one");
 	assert.ok(!made.isError, words(made));
@@ -190,4 +203,6 @@ test("switched off, agents hear of no cards, and what was made stays", { timeout
 	await it.as(it.me, async (ctx: any) => assert.equal((await (await it.cardIn(ctx)).read.readAll(ctx)).about.title, "这周的待办"));
 	assert.deepEqual(await flip(true), []);
 	assert.match(words(await it.say("three")), /这周的待办/);
+	await flip(false);
+	assert.ok((await it.say("four")).isError);
 }));

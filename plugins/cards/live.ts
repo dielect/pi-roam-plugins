@@ -130,5 +130,5 @@ export type CardId = IdOf<typeof LiveCard>;
 export const CardId = str<CardId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 export const AboutCards = cards.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
