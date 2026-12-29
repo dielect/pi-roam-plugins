@@ -17,7 +17,7 @@ export default defineFacet((_host, self) => {
 		switches: SWITCHES,
 		note: messages.message("toolsNote"),
 		hiddenLine: messages.message("toolsHidden"),
-		labels: { show: { label: messages.message("toolShow") } },
+		labels: { cards: { label: messages.message("toolCards") } },
 	});
 });
 

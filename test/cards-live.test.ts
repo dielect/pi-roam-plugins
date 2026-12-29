@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { CodemodeSandbox } from "@earendil-works/pi-roam/v1/worker";
 import { checked, type Run } from "../plugins/cards/check.ts";
 import { applied, joined, Refusal } from "../plugins/cards/data.ts";
+import { flaws, wide } from "../plugins/cards/design.ts";
+import { EXAMPLES, INSTRUCTIONS } from "../plugins/cards/instructions.ts";
 
 const sample = (name: string) => readFileSync(new URL(`cards/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
 const refused = (what: RegExp) => (error: unknown) => error instanceof Refusal && (what.test(error.message) || (console.error(error.message), false));
@@ -13,6 +15,51 @@ test.after(() => box.close());
 test("what is right passes, tapped everywhere", async () => {
 	assert.equal((await checked(sample("calculator"), {}, NONE, run, at)).definition.title, "计算器");
 	assert.deepEqual((await checked(sample("todos"), {}, NONE, run, at)).data.lists, { todos: { name: "text", day: "date", done: "bool" } });
+});
+
+test("what agents are shown as good passes", async () => {
+	for (const { source, pictures = [] } of EXAMPLES) {
+		assert.ok(INSTRUCTIONS.includes(source));
+		assert.ok((await checked(source, {}, NONE, run, at, { pictures: new Set(pictures) })).definition.title);
+	}
+});
+
+test("the first data is tried with the card", async () => {
+	const source = "export default { title: 't', data: { lists: { a: { n: 'number' } } }, view: ({ lists }) => Card(lists.a.length < 3 ? [] : [Text({ text: lists.a[0].n.toFixed(1) })]) }";
+	const ops = [1, null, 3].map((n, id) => ({ op: "add" as const, list: "a", id: `${id}`, fields: { n } }));
+	await checked(source, {}, NONE, run, at, { ops });
+	await assert.rejects(checked(source, {}, NONE, run, at, { ops: [...ops].reverse().map((op, id) => ({ ...op, id: `${id}`, fields: { n: id === 0 ? null : 1 } })) }), refused(/with its data now/));
+	await assert.rejects(checked(source, {}, NONE, run, at, { ops: [{ op: "add", list: "b", id: "x", fields: {} }] }), refused(/no list "b"/));
+});
+
+test("a picture there is none of is said", async () => {
+	const source = "export default { title: 't', view: () => Card([Image({ picture: 'lake' }), List({ children: [Row({ key: 1, title: 'a', picture: null })] })]) }";
+	await assert.rejects(checked(source, {}, NONE, run, at, { pictures: new Set(["hill"]) }), refused(/no picture "lake"; it has hill/));
+	await checked(source, {}, NONE, run, at, { pictures: new Set(["lake"]) });
+});
+
+test("what won't fit a phone, or shouts, is said", () => {
+	const part = (component: string, fields: object = {}, ...children: any[]) => ({ component, ...fields, ...(children.length === 0 ? {} : { children }) }) as any;
+	const says = (what: RegExp | undefined, ...children: any[]) => {
+		const found = flaws(part("Card", {}, ...children), "本周开销", true);
+		if (what === undefined) assert.deepEqual(found, []); else assert.match(found.join("\n"), what);
+	};
+	const button = (title: string, more: object = {}) => part("Button", { title, tap: ["a"], ...more });
+	says(/button "一个很长的按钮".*fewer columns/, part("Grid", { columns: 4 }, button("一个很长的按钮")));
+	says(undefined, part("Grid", { columns: 4 }, ...["7", "8", "9", "÷"].map((key) => button(key, { style: "glass" }))));
+	says(/more than one prominent/, button("存", { style: "prominent" }), button("发", { style: "prominent" }));
+	says(/says the title again/, part("Text", { text: "本周开销", style: "title" }));
+	says(/table of 5 columns/, part("Table", { columns: ["a", "b", "c", "d", "e"], rows: [] }));
+	says(/segment "正在进行中的事情"/, part("Segments", { value: "a", options: ["正在进行中的事情", "b", "c", "d", "e"], set: "x" }));
+	says(/Section within a Section/, part("Section", {}, part("Section")));
+	says(/300 letters/, part("Text", { text: "字".repeat(300) }));
+	says(/no emoji/, part("Text", { text: "🎉 做完了" }));
+	says(/11 things directly/, ...Array.from({ length: 11 }, () => part("Divider")));
+	says(/side by side/, part("Stack", { across: true }, ...["第一个按钮", "第二个按钮", "第三个按钮"].map((title) => button(title, { style: "glass", icon: "star" }))));
+	says(undefined, part("Stack", { across: true }, part("Text", { text: "很长的一行字会自己换行所以没有关系" }), part("Badge", { text: "推荐" })));
+	// What people wrote is theirs, however long.
+	assert.deepEqual(flaws(part("Card", {}, part("Text", { text: "字".repeat(900) })), "t", false), []);
+	assert.equal(wide("ab中", 10), 21);
 });
 
 test("what is wrong is said where it is", async () => {

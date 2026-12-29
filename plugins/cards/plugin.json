@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.cards",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Cards",
-	"description": "Agents draw figures and charts into their answers, and build small tools of native controls that people use and keep, in the iPhone app.",
+	"description": "Agents make native cards in the iPhone app: figures, charts and pictures to look at, and small tools that people use and keep.",
 	"icon": "monitoring",
 	"requires": ["pi.harness"]
 }

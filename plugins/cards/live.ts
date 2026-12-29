@@ -1,4 +1,5 @@
-// A card that is used, not only read: its definition, which an agent writes, and its data, which people and agents share.
+// A card: its definition, which an agent writes, and its data and pictures, which people and agents share. One that is only
+// looked at is one without any actions.
 import {
 	type Address, arr, bool, editor, EpochMs, type IdOf, int, lit, listOf, map, method, nullable, num, obj, oneOf, opt, participant, Server, type Static, str, union, unknown, viewer,
 } from "@earendil-works/pi-roam/v1";
@@ -6,7 +7,7 @@ import { messages } from "./messages.ts";
 import { cards } from "./plugin.ts";
 
 export type { Address };
-export const MOST = { source: 256 * 1024, rows: 5000, bytes: 1024 * 1024, perCall: 500, components: 3000, versions: 50, text: 4000, picture: 400 * 1024 };
+export const MOST = { source: 256 * 1024, rows: 5000, bytes: 1024 * 1024, perCall: 500, components: 3000, versions: 50, text: 4000, pictures: 40, picture: 400 * 1024 };
 
 /** Names an action, with what it is given; a control adds what the person chose. */
 const Tap = arr(unknown(), { min: 1, max: 6 });
@@ -26,6 +27,8 @@ export const COMPONENTS: Readonly<Record<string, any>> = {
 	Section: part("Section", { title: opt(Short), note: opt(Short), children: Children }),
 	Bar: part("Bar", { children: Children }),
 	Divider: part("Divider", {}),
+	/** One of the card's own pictures, by its id. `own`: as it is; `round`: a face, or a sign. */
+	Image: part("Image", { picture: Name, about: opt(Short), shape: opt(oneOf("own", "wide", "square", "round")) }),
 	Text: part("Text", { text: Words, style: opt(oneOf("body", "title", "note", "display", "code")), tone: opt(Tone), align: opt(oneOf("leading", "center", "trailing")) }),
 	Icon: part("Icon", { name: Symbol, size: opt(oneOf("small", "medium", "large")), tone: opt(Tone), motion: Motion }),
 	Badge: part("Badge", { text: Short, tone: opt(Tone), motion: Motion }),
@@ -43,7 +46,7 @@ export const COMPONENTS: Readonly<Record<string, any>> = {
 	Field: part("Field", { title: opt(Short), value: Words, hint: opt(Short), kind: opt(oneOf("text", "number", "long")), set: Name, submit: opt(Tap) }),
 	DatePicker: part("DatePicker", { title: Short, value: str({ max: 40 }), time: opt(bool()), ...BOUND }),
 	List: part("List", { empty: opt(Short), move: opt(Name), children: Children }),
-	Row: part("Row", { key: union([str({ min: 1, max: 200 }), num()]), title: Words, note: opt(Short), detail: opt(Short), icon: opt(Symbol), tone: opt(Tone), check: opt(bool()), tap: opt(Tap), remove: opt(Tap) }),
+	Row: part("Row", { key: union([str({ min: 1, max: 200 }), num()]), title: Words, note: opt(nullable(Short)), detail: opt(nullable(Short)), icon: opt(Symbol), picture: opt(nullable(Name)), tone: opt(Tone), check: opt(bool()), tap: opt(Tap), remove: opt(Tap) }),
 };
 
 // MARK: Its data
@@ -75,7 +78,15 @@ export type Definition = Static<typeof Definition>;
 /** What went wrong with a version where somebody used it. */
 export const Fault = obj({ version: int(), text: str({ max: 1000 }) });
 export type Fault = Static<typeof Fault>;
-export const Picture = obj({ rev: int(), png: str({ max: Math.ceil(MOST.picture / 3) * 4 }), dark: bool() });
+const Base64 = str({ max: Math.ceil(MOST.picture / 3) * 4 });
+/** How it looks on a phone: at which state of its data, and whether only a part of it was in sight. */
+export const Screen = obj({ rev: int(), type: oneOf("image/png", "image/jpeg"), data: Base64, dark: bool(), part: bool() });
+export type Screen = Static<typeof Screen>;
+
+/** A picture as its card names it. It is the card's own, as its file may go with the session. `stamp`: another once it is replaced. */
+export const PictureAbout = obj({ id: Name, stamp: int(), width: int(), height: int() });
+export type PictureAbout = Static<typeof PictureAbout>;
+export const Picture = obj({ id: Name, type: str({ max: 40 }), width: int(), height: int(), data: Base64 });
 export type Picture = Static<typeof Picture>;
 
 export const LiveCard = cards.thing("card", {
@@ -87,24 +98,29 @@ export const LiveCard = cards.thing("card", {
 		/** In their order within each list. */
 		rows: listOf(Row),
 		values: listOf(Value),
+		/** Without what they show, which is read one at a time. */
+		pictures: listOf(PictureAbout),
 	},
 	methods: {
 		/** The next version. What is there of the data stays. */
 		writeVersion: method(Definition, obj({ version: int() })),
 		/** All of them, or none. Again is not twice. */
 		apply: method(obj({ ops: arr(Op, { min: 1, max: MOST.perCall }) }), obj({ rev: int() })),
-		readAll: method(undefined, obj({ about: About, rows: arr(Row), values: arr(Value) })),
+		readAll: method(undefined, obj({ about: About, rows: arr(Row), values: arr(Value), pictures: arr(PictureAbout) })),
 		versions: method(undefined, arr(obj({ version: int(), title: str(), at: EpochMs }))),
 		/** Back to how it was written then, as a version of its own; the data stays. */
 		restore: method(obj({ version: int() }), obj({ version: int() })),
 		report: method(Fault, bool()),
 		faults: method(undefined, arr(Fault)),
-		seen: method(Picture, bool()),
-		picture: method(undefined, nullable(Picture)),
+		putPicture: method(Picture),
+		removePicture: method(obj({ id: Name })),
+		readPicture: method(obj({ id: Name, stamp: int() }), obj({ type: str(), data: str() })),
+		seen: method(Screen, bool()),
+		screen: method(undefined, nullable(Screen)),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["about", "rows", "values", "readAll", "versions", "faults", "picture"], atLeast: viewer },
-		use: { label: messages.message("tickUse"), gives: ["read", "apply", "report", "seen"], atLeast: participant },
+		read: { label: messages.message("tickRead"), gives: ["about", "rows", "values", "pictures", "readAll", "readPicture", "versions", "faults", "screen"], atLeast: viewer },
+		use: { label: messages.message("tickUse"), gives: ["read", "apply", "putPicture", "removePicture", "report", "seen"], atLeast: participant },
 		write: { label: messages.message("tickWrite"), gives: ["use", "writeVersion", "restore"], atLeast: participant },
 	},
 	input: obj({}),
@@ -114,5 +130,5 @@ export type CardId = IdOf<typeof LiveCard>;
 export const CardId = str<CardId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const AboutCards = cards.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
