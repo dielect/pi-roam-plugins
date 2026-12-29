@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "shanhai.tunnel",
+	"version": "0.1.0",
+	"title": "Phone network",
+	"description": "Agents on this server reach devices in the network of a person's phone (a router, a NAS, a Raspberry Pi) while that person allows it in the iPhone app.",
+	"icon": "lan",
+	"requires": ["pi.harness"]
+}
