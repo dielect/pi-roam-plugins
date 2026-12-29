@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
-import type { Target, Why } from "./contract.ts";
+import type { Found, Target, Why } from "./contract.ts";
 import { negotiate, type Names } from "./socks.ts";
 
 /** As much of a `ws` socket as is used here: its types don't come with Pi Roam. */
@@ -20,6 +20,8 @@ export type WebSocket = {
 	terminate(): void;
 };
 type Line = WebSocket;
+/** What a phone says of a question that needs no line. */
+export type Told = { readonly sent: number; readonly times: number[]; readonly range: string; readonly found: Found[] };
 type Asked = { signIn: unknown; take: (line: Line) => void; refuse: (why: Why) => void };
 /** What the phone shows of whoever wants the line. */
 export type Asker = { readonly session: string; readonly title: string };
@@ -29,8 +31,10 @@ const seconds = (name: string, usual: number) => Number(process.env[name] ?? usu
 /** The phone asks every 5 s; one that lost its network never says goodbye. */
 const SILENCE = 15_000, ANSWERS = 15_000, SPARE = 10_000;
 const TCP_IDLE = seconds("TUNNEL_TCP_IDLE", 600), UDP_IDLE = seconds("TUNNEL_UDP_IDLE", 60);
+/** The person has a minute to say yes, and then it takes some seconds; an echo is there or not. */
+const SEARCH = 100_000, ECHO = 12_000;
 const LONGEST = 24 * 60 * 60 * 1000;
-const SAID: readonly Why[] = ["rule", "refused", "timeout", "unreachable"];
+const SAID: readonly Why[] = ["rule", "refused", "timeout", "unreachable", "denied", "silent", "busy"];
 
 export class Refusal extends Error {
 	readonly why: Why;
@@ -39,6 +43,17 @@ export class Refusal extends Error {
 		this.why = why;
 	}
 }
+/** Whatever a phone sends, an agent gets this much and nothing else. */
+function told(said: any): Told {
+	const list = (all: unknown, most: number): any[] => (Array.isArray(all) ? all.slice(0, most) : []);
+	const texts = (all: unknown) => list(all, 20).map((one) => String(one).replace(/[\p{Cc}\p{Cf}]+/gu, " ").slice(0, 80)), numbers = (all: unknown, most: number) => list(all, most).map(Number).filter(Number.isFinite);
+	return {
+		sent: Math.trunc(Number(said.sent)) || 0,
+		times: numbers(said.times, 10),
+		range: String(said.range ?? "").slice(0, 60),
+		found: list(said.found, 1024).map((one) => ({ host: String(one?.host).slice(0, 15), ports: numbers(one?.ports, 100).map(Math.trunc), names: texts(one?.names), services: texts(one?.services), router: one?.router === true })),
+	};
+}
 const whyOf = (error: unknown): Why => (error instanceof Refusal ? error.why : "dropped");
 
 /** One person's phone, and the lines asked of it. */
@@ -46,8 +61,11 @@ export class Phone {
 	readonly signIn: unknown;
 	until = 0;
 	network = "";
+	/** What else than lines it can be asked for: an older app says nothing of it. */
+	can: readonly unknown[] = [];
 	readonly #socket: WebSocket;
 	readonly #asked = new Map<string, Asked>();
+	readonly #questions = new Map<string, { tell: (what: Told) => void; refuse: (why: Why) => void }>();
 	readonly #lines = new Set<Line>();
 	#left = false;
 
@@ -72,7 +90,40 @@ export class Phone {
 	}
 
 	refuse(id: string, why: string): void {
-		this.#answer(id)?.refuse(SAID.find((one) => one === why) ?? "unreachable");
+		const said = SAID.find((one) => one === why) ?? "unreachable";
+		this.#answer(id)?.refuse(said);
+		this.#questions.get(id)?.refuse(said);
+	}
+
+	done(id: string, said: unknown): void {
+		this.#questions.get(id)?.tell(told(said));
+	}
+
+	/** Asks what takes no line. `gone`: whoever wanted to know left, and the person is not asked any more. */
+	ask(type: "echo" | "scan", what: object, by: Asker, gone?: AbortSignal): Promise<Told> {
+		return new Promise((resolve, reject) => {
+			if (!this.can.includes(type)) return reject(new Refusal("old"));
+			const id = randomUUID();
+			const over = () => {
+				clearTimeout(clock);
+				gone?.removeEventListener("abort", left);
+				this.#questions.delete(id);
+			};
+			const left = () => {
+				this.say({ type: "drop", id });
+				over();
+				reject(new Refusal("dropped"));
+			};
+			const clock = setTimeout(() => {
+				this.say({ type: "drop", id });
+				over();
+				reject(new Refusal("timeout"));
+			}, type === "scan" ? SEARCH : ECHO);
+			if (gone?.aborted === true) return left();
+			gone?.addEventListener("abort", left);
+			this.#questions.set(id, { tell: (what) => (over(), resolve(what)), refuse: (why) => (over(), reject(new Refusal(why))) });
+			this.say({ type, id, ...what, ...by });
+		});
 	}
 
 	say(what: object): void {
@@ -85,6 +136,7 @@ export class Phone {
 		if (code !== undefined) this.#socket.close(code);
 		for (const { refuse } of [...this.#asked.values()]) refuse("dropped");
 		this.#asked.clear();
+		for (const { refuse } of [...this.#questions.values()]) refuse("dropped");
 		for (const line of this.#lines) line.terminate();
 	}
 
@@ -143,7 +195,9 @@ export class Phones {
 			const said = JSON.parse(String(data));
 			if (said.type === "ping") mine.say({ type: "pong" });
 			if (said.type === "refuse") mine.refuse(String(said.id), String(said.why));
+			if (said.type === "done") mine.done(String(said.id), said);
 			if (said.type !== "ready") return;
+			mine.can = Array.isArray(said.can) ? said.can : [];
 			// How long, not until when: the two clocks need not agree.
 			const left = Math.min(Math.max(Number(said.left) || 0, 0), LONGEST);
 			[mine.until, mine.network] = [Date.now() + left, String(said.network).slice(0, 100)];
@@ -195,6 +249,11 @@ export class Entries {
 
 	constructor(person: string, by: Asker, phone: () => Phone | undefined) {
 		[this.person, this.#by, this.#phone] = [person, by, phone];
+	}
+
+	ask(type: "echo" | "scan", what: object, gone?: AbortSignal): Promise<Told> {
+		const phone = this.#phone();
+		return phone === undefined ? Promise.reject(new Refusal("off")) : phone.ask(type, what, this.#by, gone);
 	}
 
 	/** One entry to each device and port, for as long as it is used. */

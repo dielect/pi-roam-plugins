@@ -3,11 +3,12 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { callerKey, Gives, Http, OwnerAccess, RolePersons, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
-import { About, Doors, LanKind, SWITCHES, VERSION, type Why } from "./contract.ts";
+import { About, Doors, type Found, LanKind, SWITCHES, VERSION, type Why } from "./contract.ts";
 import { Entries, Phones, Refusal } from "./entries.ts";
 import { tunnel } from "./plugin.ts";
 
-const Switches = tunnel.thingValue(LanKind, "switches", switchesValue(SWITCHES));
+/** What was switched off stays off; the tools that came with the second version are on. */
+const Switches = tunnel.thingValue(LanKind, "switches", { ...switchesValue(SWITCHES), version: 2, migrate: (old) => old as never });
 /** How often it is looked at whether those who write in a session are still the same, in ms, while it has entries. */
 const LOOKS = 5000;
 type Context = Ctx<PiRoamPrincipal>;
@@ -108,13 +109,13 @@ export default defineFacet((host) => {
 			sessions.set(session, made);
 			return made;
 		}, ctx);
-		const attempt = async (machine: string, ctx: Context, work: (entries: Entries) => Promise<number>): Promise<{ why: Why; port: number }> => {
+		const attempt = async <T extends object>(machine: string, ctx: Context, none: T, work: (entries: Entries) => Promise<T>): Promise<{ why: Why } & T> => {
 			const found = await entries(machine, ctx);
-			if (!(found instanceof Entries)) return { why: found.why, port: 0 };
+			if (!(found instanceof Entries)) return { why: found.why, ...none };
 			try {
-				return { why: "", port: await work(found) };
+				return { why: "" as Why, ...(await work(found)) };
 			} catch (error) {
-				if (error instanceof Refusal) return { why: error.why, port: 0 };
+				if (error instanceof Refusal) return { why: error.why, ...none };
 				throw error;
 			}
 		};
@@ -126,11 +127,22 @@ export default defineFacet((host) => {
 				const phone = phones.of(found.person);
 				return phone === undefined ? { why: "off", minutes: 0, network: "", failed: [] } : { why: "", minutes: Math.ceil((phone.until - Date.now()) / 60_000), network: phone.network, failed: [...found.failed] };
 			},
+			scan: async ({ machine, range }, ctx) => attempt(machine, ctx, { range: "", devices: [] as Found[] }, async (all) => {
+				const { range: searched, found } = await all.ask("scan", range === undefined ? {} : { range }, ctx.abortSignal);
+				// The person took their time: it may be another's session by now.
+				const now = await entries(machine, ctx);
+				if (now !== all) throw new Refusal(now instanceof Entries ? "dropped" : now.why);
+				return { range: searched, devices: found };
+			}),
+			ping: async ({ machine, host, count }, ctx) => attempt(machine, ctx, { sent: 0, times: [] as number[] }, async (all) => {
+				const { sent, times } = await all.ask("echo", { host, count }, ctx.abortSignal);
+				return { sent, times };
+			}),
 			connect: async ({ machine, ...to }, ctx) => {
-				const done = await attempt(machine, ctx, (all) => all.connect(to));
+				const done = await attempt(machine, ctx, { port: 0 }, async (all) => ({ port: await all.connect(to) }));
 				return { ...done, alias: `phone-${network()}-${to.host}`.replace(/[^\w.-]+/g, "_") };
 			},
-			proxy: async ({ machine, names }, ctx) => attempt(machine, ctx, (all) => all.proxy(names ?? [])),
+			proxy: async ({ machine, names }, ctx) => attempt(machine, ctx, { port: 0 }, async (all) => ({ port: await all.proxy(names ?? []) })),
 		};
 	}, { admit: (_params, { kind }) => constant(kind === "worker" ? allow({}) : deny("tunnel: for a session's agents only")) });
 });

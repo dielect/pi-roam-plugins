@@ -7,7 +7,7 @@ import { WebSocket } from "@earendil-works/pi-roam/v1/server";
 export const after = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Does what the app's `Tunnel.swift` does. `places`: which port of this computer is "192.168.1.1:80". */
-export async function phone(port: number, token: string, places: Record<string, number>, { network = "home", left = 60_000, plugin = "shanhai.tunnel" } = {}) {
+export async function phone(port: number, token: string, places: Record<string, number>, { network = "home", left = 60_000, plugin = "shanhai.tunnel", can = ["echo", "scan"], answers = undefined as ((said: any) => object | undefined) | undefined } = {}) {
 	const at = `ws://127.0.0.1:${port}/x/${plugin}`, headers = { authorization: `Bearer ${token}` };
 	const control: any = new WebSocket(`${at}/control`, { headers }), asked: any[] = [], lines = new Set<any>();
 	let code: number | undefined;
@@ -20,6 +20,11 @@ export async function phone(port: number, token: string, places: Record<string, 
 	control.on("message", (data: Buffer) => {
 		const said = JSON.parse(String(data));
 		if (said.type === "pong") return ready();
+		if (said.type === "echo" || said.type === "scan" || said.type === "drop") {
+			asked.push(said);
+			const answer = answers?.(said);
+			return void (answer !== undefined && say({ type: "done", id: said.id, ...answer }));
+		}
 		if (said.type !== "open") return;
 		asked.push(said);
 		const place = places[`${said.host}:${said.port}`];
@@ -41,9 +46,9 @@ export async function phone(port: number, token: string, places: Record<string, 
 	});
 	await Promise.race([once(control, "open"), once(control, "close")]);
 	if (code !== undefined || control.readyState !== 1) throw new Error("not let in");
-	say({ type: "ready", left, network });
+	say({ type: "ready", left, network, can });
 	await Promise.race([open, once(control, "close")]);
-	return { asked, lines, control, code: () => code, async close(how: "asked" | "lost" = "asked") { const gone = once(control, "close"); if (how === "asked") control.close(1000); else control.terminate(); await gone; } };
+	return { asked, lines, control, say, code: () => code, async close(how: "asked" | "lost" = "asked") { const gone = once(control, "close"); if (how === "asked") control.close(1000); else control.terminate(); await gone; } };
 }
 
 const listening = async (server: any, port = 0): Promise<number> => (server.listen(port, "127.0.0.1"), await once(server, "listening"), (server.address() as AddressInfo).port);

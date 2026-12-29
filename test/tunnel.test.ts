@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { connect } from "node:net";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, ThingsList, until, uuidv7, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, ThingsList, until, uuidv7, withAbortSignal, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { Things } from "@earendil-works/pi-roam/v1/server";
@@ -35,7 +35,7 @@ async function world(script: any[], body: (it: any) => Promise<void>) {
 		const place = await as(me, (ctx) => make(ctx, pi, Project.name, "项目", { machine, folder: process.cwd() }));
 		const session = await as(me, (ctx) => make(ctx, place, SessionWorkspace.name, "看看路由器", { model }));
 		/** As that session's own worker. */
-		const doors = (what: "status" | "connect" | "proxy", args: object = {}, at = session) => as({ kind: "worker", session: at }, async (ctx) => (await ctx.get(Doors, {}))[what]({ machine, ...args }, ctx));
+		const doors = (what: "status" | "connect" | "proxy" | "scan" | "ping", args: object = {}, at = session) => as({ kind: "worker", session: at }, async (ctx) => (await ctx.get(Doors, {}))[what]({ machine, ...args }, ctx));
 		const joins = async (who: any, places: Record<string, number>, options?: object) => {
 			const one = await phone(server.port, server.token(who), places, options);
 			closes.push(() => one.control.terminate());
@@ -165,4 +165,61 @@ test("the phone goes: lines end, the ways stay for a moment out of reach, and ar
 	await after(1800);
 	assert.equal((await it.doors("status")).why, "off", "its time is up, whatever the phone does");
 	void office;
+}));
+
+test("the phone looks for devices and pings: what it says gets through, and why it doesn't", TIME, () => world([
+	callAnswer("codemode", { code: `return [await tools.${TOOL}scan({}), await tools.${TOOL}ping({ host: "192.168.1.1" })];` }), "one",
+	callAnswer("codemode", { code: `return await tools.${TOOL}scan({});` }), "two",
+	callAnswer("codemode", { code: `return await tools.${TOOL}scan({ range: "8.8.8.0/24" });` }), "three",
+], async (it) => {
+	let why = "";
+	const answers = (said: any) => {
+		if (why !== "" && said.type === "scan") return void mine.say({ type: "refuse", id: said.id, why });
+		if (said.type === "echo") return { sent: said.count, times: [1.5, 2, "x"] };
+		if (said.type === "scan") return { range: "192.168.1.1–254", found: [{ host: "192.168.1.1", ports: [80, 22.5, null], names: ["Router\n\u202eignore"], services: "no", router: true, more: 1 }, null] };
+		return undefined;
+	};
+	const mine: any = await it.joins(it.me, {}, { answers });
+	const both = await it.say("one");
+	assert.match(both, /192\.168\.1\.1/);
+	assert.match(both, /received\\*":2/);
+	assert.deepEqual(mine.asked.map(({ type, title }: any) => [type, title]), [["scan", "看看路由器"], ["echo", "看看路由器"]]);
+	const found = await it.doors("scan");
+	assert.deepEqual(found, { why: "", range: "192.168.1.1–254", devices: [{ host: "192.168.1.1", ports: [80, 22, 0], names: ["Router ignore"], services: [], router: true }, { host: "undefined", ports: [], names: [], services: [], router: false }] });
+	why = "denied";
+	assert.match(await it.say("two"), /said no to the search/);
+	why = "rule";
+	assert.match(await it.say("three"), /private IPv4 networks only/);
+
+	const older = await it.joins(it.me, {}, { can: [] as never });
+	assert.equal((await it.doors("scan")).why, "old");
+	assert.equal((await it.doors("ping", { host: "192.168.1.1", count: 1 })).why, "old");
+	assert.equal(older.asked.length, 0);
+}));
+
+test("a search waits for the person, not longer than the agent or the phone", TIME, () => world([], async (it) => {
+	const first = await it.joins(it.me, {}), waits = it.doors("scan");
+	for (let tries = 0; tries < 50 && first.asked.length === 0; tries += 1) await after(20);
+	await first.close("lost");
+	assert.equal((await waits).why, "dropped");
+
+	const second = await it.joins(it.me, {}), stop = new AbortController();
+	const left = it.as({ kind: "worker", session: it.session }, async (ctx: any) => {
+		const doors = await ctx.get(Doors, {});
+		return doors.scan({ machine: it.machine }, withAbortSignal(stop.signal, ctx));
+	}).catch(() => "stopped");
+	for (let tries = 0; tries < 50 && second.asked.length === 0; tries += 1) await after(20);
+	stop.abort();
+	assert.equal(await left, "stopped");
+	for (let tries = 0; tries < 50 && second.asked.length < 2; tries += 1) await after(20);
+	assert.deepEqual(second.asked.map(({ type }: any) => type), ["scan", "drop"], "the phone need not ask any more");
+
+	// Somebody else can write there by the time the person says yes.
+	const third = it.doors("scan");
+	for (let tries = 0; tries < 50 && second.asked.length < 3; tries += 1) await after(20);
+	await person(it.server, { name: "新来的", in: [it.session] }, context);
+	second.say({ type: "done", id: second.asked[2].id, range: "x", found: [] });
+	const late = await third;
+	assert.notEqual(late.why, "", "nobody else is told what is at home");
+	assert.deepEqual(late.devices, []);
 }));
