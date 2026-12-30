@@ -9,6 +9,7 @@
 | [`plugins/miniapps`](plugins/miniapps) | 小应用（mini app），由 App 用原生界面显示：拿来看的指标、图表、表格和图片，拿来用的计算器、待办，可以一直留着 |
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
 | [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型；另带一个[临时补丁](#临时补丁大图先变轻)，免得大图报 413 |
+| [`plugins/browser`](plugins/browser) | 共用浏览器：人和 agent 共用一个 [Kernel](https://www.kernel.sh) 云浏览器，登录、验证码这类事交给人 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
 
@@ -93,6 +94,19 @@ Pi Roam 自带生图工具 `generate-images`，但内置的供应商里只有 Op
 - **什么时候可以撤**：升级 Pi Roam 后，看它的更新说明里有没有提到限制一次请求的图片总量、或者 413 时先减轻图片。也可以自己试：在 Pi Roam 里关掉这个插件，新开一个会话，一次发 4 张大截图给原来会报 413 的模型，不报了就可以撤。
 - **怎么撤**：删掉 `plugins/images/lighter.ts`、`worker.ts` 里 `contribute(host, images.id("lighter"), …)` 那一段和用不到的 import；删掉 `test/images.test.ts` 里从 `which pictures stay behind` 起的几项测试；`plugin.json` 的 `description` 去掉最后一句；删掉这一节；再按下面的规矩升版本号。选生图模型不受影响，会话里也没有要清理的东西。
 
+## 共用浏览器
+
+- 每人一个云浏览器，第一次用到才开，最后一个标签关掉就删。最多 5 个标签。
+- 工具有七个：`tabs`、`open`、`read`、`act`、`look`、`handoff`、`close`。`act` 一次最多做 12 步，只发一个请求；做完只告诉 agent 变了什么，编号不变。
+- **人自己开的标签，agent 看不到**，交给它才行。人接手时 agent 立刻停下，读和截图也不行。
+- 第一次去一个网站、点按钮都要人在 App 里同意；付款、发送、删除这类每次都问。一分钟没回答算不同意。
+- 打不开内网地址和 Pi Roam 自己的地址。会话里还有别人能发消息时不能用。
+- 密码、验证码、卡号框从不读取也不填。人接手后打过字的页面，输入框内容一律不告诉 agent。
+- 人可以选择保存登录：存在 Kernel，下次打开还在。
+- 可以走自己的代理（HTTP 或 HTTPS，不支持 SOCKS5），密码只存在 Kernel。代理要能从公网连到，而且 Kernel 要 Start-Up 或更高套餐。
+- 密钥只有所有者能填，存在 Pi Roam 自己的密钥库，填进去就读不出来。建议在 Kernel 建一把只有 `browsers:*`、`profiles:*`（用代理再加 `proxies:*`）权限的。也可以用环境变量 `KERNEL_API_KEY`。
+- 开着才花钱，闲着会休眠。
+
 ## 安装
 
 需要 Pi Roam **1.12.0**，由 owner 在它所在的电脑上运行：
@@ -125,16 +139,17 @@ Pi Roam 重启后第一次打开会话，它自己会去工作目录读一遍 AG
 npm install --no-save --legacy-peer-deps @earendil-works/pi-roam@1.12.0 @types/node typescript
 npm run check
 npm test                                # 对着本机的假 E2B，不要密钥
+PLAYWRIGHT=<playwright-core 的文件夹> npm test   # 多测一遍共用浏览器在真 Chrome 里怎么读、怎么点
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`；生图模型的 `Choice` 对应 `bridge/images.ts`。小应用的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；小应用的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`；生图模型的 `Choice` 对应 `bridge/images.ts`。共用浏览器的 `contract.ts` 和 `plugin.ts` 在 App 的 `bridge/browser/` 里各有一份一模一样的，改了要复制过去，再改 `RoamCore/Browser.swift`。小应用的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；小应用的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
 
 `plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
 
 **每次推送都要升版本号。** Pi Roam 按提交判断有没有更新，App 里的「运行版本」只显示 `companion` 的。所以不管改了哪个插件，哪怕只改说明，`companion` 的版本都要一起升，它就是整套插件的版本；改到的插件自己的也要升。没升时 `test/version.test.ts` 会报错。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/` 和 `plugins/tunnel/` 的是 `plugin.json` 和 `contract.ts`。
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/`、`plugins/tunnel/` 和 `plugins/browser/` 的是 `plugin.json` 和 `contract.ts`。
 
 ## 许可证
 
