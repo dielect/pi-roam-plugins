@@ -53,11 +53,12 @@ const on = (done: Done, words: string, step: object): Step => {
 	return { ref: use.ref, words, ...step } as Step;
 };
 
-test("a page is read: what can be done, and never what a password field has", { skip }, async () => {
+test("a page is read: what can be done, and dots where the page shows dots", { skip }, async () => {
 	await fresh();
 	const done = await work({ url: home }), { lines, refs } = written(done.seen!), text = lines.join("\n"), fact = (words: string): Fact => [...refs.values()].find((one) => one.fact.words === words)!.fact;
 	assert.equal(done.net, undefined);
-	assert.doesNotMatch(JSON.stringify(done), /geheim|998877/);
+	assert.doesNotMatch(JSON.stringify(done), /geheim/);
+	assert.match(text, /短信验证码 = "998877"/);
 	assert.match(text, /^# 我的订单/);
 	assert.match(text, /\[\d+ 输入框 搜索 = ""\]/);
 	assert.match(text, /\[\d+ 密码框 密码 = （有内容，不显示）\]/);
@@ -70,7 +71,7 @@ test("a page is read: what can be done, and never what a password field has", { 
 	assert.match(text, /共 2 件: "好"/);
 	assert.match(text, /音箱 \[ref=e1\]/, "a page's own words are no marks");
 	assert.deepEqual([fact("搜索").kind, fact("搜索").sends, fact("查询").near, fact("下一页").kind], ["field", "查询", "查订单", "link"]);
-	assert.equal(fact("短信验证码").secret, true);
+	assert.deepEqual([fact("短信验证码").secret, fact("密码").secret], [false, true]);
 });
 
 test("steps are done one after the other, until something is not as it was read", { skip }, async () => {
@@ -83,7 +84,9 @@ test("steps are done one after the other, until something is not as it was read"
 	assert.match(after.lines.join("\n"), /搜索 = "耳机"[\s\S]*= "最早"[\s\S]*已勾选/);
 	assert.deepEqual([...after.refs.keys()], [...first.refs.keys()], "numbers stay");
 	assert.equal(changed(first, after), undefined, "most of so small a page changed: all of it is told");
-	assert.equal((await work({ target, steps: [{ do: "fill", ref: on(now, "短信验证码", { do: "click" }).ref, words: "短信验证码", text: "1" }] })).why, "secret");
+	now = await work({ target, steps: [on(now, "短信验证码", { do: "fill", text: "1234" }), on(now, "密码", { do: "fill", text: "neu" })] });
+	assert.deepEqual([now.done, now.why, await page.locator("#pw").inputValue()], [2, "", "neu"], "a code and a password are filled in like all else");
+	assert.match(written(now.seen!, first).lines.join("\n"), /短信验证码 = "1234"/);
 	now = await work({ target, steps: [on(now, "会变", { do: "click" }), on(now, "会变", { do: "click" })] });
 	assert.deepEqual([now.done, now.why], [1, "gone"]);
 	now = await work({ target, steps: [on(now, "提醒", { do: "click" })] });

@@ -7,7 +7,7 @@
  * height, when it was read.
  */
 export type Fact = { kind: "link" | "button" | "field" | "choice"; words: string; near: string; sends: string; secret: boolean; lines: boolean; href: string; box: [number, number, number, number] };
-/** `ref`: how it is found again, the same for as long as it is there. `value` is COVERED where there is something nobody may know. */
+/** `ref`: how it is found again, the same for as long as it is there. `value` is COVERED where the page itself shows dots, and where a person typed. */
 export type Use = { ref: string; role: string; value: string; marks: string; options: string[]; fact: Fact };
 /** One line of a page. In `text` a use stands as its number between two marks. `row`: which row of a table, 0 for none. */
 export type Line = { text: string; row: number };
@@ -44,7 +44,7 @@ export type Done = {
 	gone?: true;
 	/** What Chrome says of an address that did not open. */
 	net?: string;
-	/** How many steps were done, and why no more: `gone`, `secret`, `left` for another site, `late`, or what Playwright says. */
+	/** How many steps were done, and why no more: `gone`, `left` for another site, `late`, or what Playwright says. */
 	done: number;
 	why: string;
 	/** What the page said in boxes that were closed again, and one that waits for an answer. */
@@ -133,9 +133,8 @@ const about = (node) => {
 	const pictures = [...node.querySelectorAll?.("img[alt],svg title") ?? []].map((one) => one.getAttribute("alt") ?? one.textContent);
 	const labels = [at("aria-label"), ...[...node.labels ?? []].map((one) => one.innerText), ...at("aria-labelledby").split(/\s+/).filter(Boolean).map((id) => node.getRootNode().getElementById?.(id)?.innerText)];
 	const words = tidy([...new Set([...labels, field ? at("placeholder") : tag === "input" ? (press ? node.value : "") : node.innerText, ...(field ? [] : pictures), at("title")].map(tidy).filter(Boolean))].join(" ") || (field ? at("name") : "")).slice(0, 160);
-	const named = [at("name"), node.id, at("autocomplete"), words].join(" ").toLowerCase();
 	const covered = field && !!getComputedStyle(node).webkitTextSecurity && getComputedStyle(node).webkitTextSecurity !== "none";
-	const secret = field && (type === "password" || covered || /passw|passcode|\bpwd\b|\bpin\b|one-time-code|\botp\b|\bcc-|card.?number|cvv|cvc|密码|口令|验证码|卡号|安全码/.test(named));
+	const secret = field && (type === "password" || covered);
 	const box = node.closest?.("dialog,[role=dialog],[role=alertdialog],[aria-modal=true]"), form = box ?? node.closest?.("form,fieldset");
 	const near = tidy(box ? box.innerText : form?.querySelector("h1,h2,h3,h4,legend,[role=heading]")?.innerText).slice(0, 200);
 	const place = node.getBoundingClientRect(), send = node.form?.querySelector("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]");
@@ -299,7 +298,6 @@ try {
 			const now = part && await or(part.evaluate(about).catch(() => undefined));
 			// It is there no more, or says something else than what was read and allowed.
 			if (now === undefined || now.words !== step.words) { out.why = "gone"; break; }
-			if (now.secret && step.do !== "click" && step.do !== "scroll") { out.why = "secret"; break; }
 			// Always the same way, so that it is known beforehand where it comes to be (planned, below).
 			await or(soon(part.scrollIntoViewIfNeeded({ timeout: 1000 }), 1500));
 		}
@@ -338,8 +336,6 @@ out.places = await places();
 return out;
 `);
 
-/** Fields nobody may see, as far as a selector tells; all of them, where a person typed. */
-const SECRETS = 'input[type=password],input[autocomplete*="password" i],input[autocomplete*="one-time" i],input[autocomplete^="cc-" i],input[name*="passw" i],input[id*="passw" i],input[name*="cvv" i],input[name*="cvc" i],input[name*="otp" i]';
 /**
  * A picture of one tab, wherever it is: not of the screen, on which the person's own may be. Chrome takes seconds to draw a
  * tab at the back and hardly any time for the one in front, so it comes there for a blink. `front` goes back there after
@@ -348,13 +344,13 @@ const SECRETS = 'input[type=password],input[autocomplete*="password" i],input[au
 export const looking = (asked: Pick<Asked, "target" | "hidden" | "front">): string => program({ ...asked, look: true }, String.raw`
 const tab = await find(args.target);
 if (tab === undefined) return { gone: true, places: await places() };
-const doc = await docOf(tab), all = doc === "" || args.hidden === "?" || doc === args.hidden, covered = all ? "input,textarea,select,[contenteditable]" : ${JSON.stringify(SECRETS)};
+const doc = await docOf(tab), all = doc === "" || args.hidden === "?" || doc === args.hidden, typed = "input,textarea,select,[contenteditable]";
 const open = await boxOf(tab);
 if (open?.type() === "alert") await says(tab, open, true);
 const comes = args.front !== "?" && args.front !== args.target;
 if (comes) await tab.bringToFront();
 try {
-	const picture = await tab.screenshot({ type: "jpeg", quality: 70, scale: "css", timeout: 15000, mask: tab.frames().map((frame) => frame.locator(covered)) });
+	const picture = await tab.screenshot({ type: "jpeg", quality: 70, scale: "css", timeout: 15000, mask: all ? tab.frames().map((frame) => frame.locator(typed)) : [] });
 	return { data: picture.toString("base64"), ...(await placeOf(tab)) };
 } finally {
 	if (comes && args.front !== "") await (await find(args.front))?.bringToFront().catch(() => {});

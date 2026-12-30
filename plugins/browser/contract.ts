@@ -4,7 +4,7 @@ import { arr, bool, EpochMs, type IdOf, int, method, nul, num, obj, oneOf, opt, 
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { browser } from "./plugin.ts";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 export const SWITCHES = ["tabs", "open", "read", "act", "look", "handoff", "close"] as const;
 
 /** Whether agents may use a person's browser at all: one in Pi for every session, which a project or a session may override. */
@@ -52,7 +52,7 @@ export type Who = Static<typeof Who>;
 /**
  * One step as it is about to be done, for the app to show a hand at it. Where it is stands in the points of the picture (see
  * `width` in `now`), as far as the page as it was read tells; `width` 0: at no place. `text`: what is typed, chosen or
- * pressed. A password or a code is never there, since no agent fills those in. `view`: steps with the same number find the
+ * pressed. Dots for a password, as on the page. `view`: steps with the same number find the
  * page scrolled to the same place.
  */
 export const Move = obj({ do: oneOf("fill", "click", "select", "check", "press", "scroll", "wait"), x: int(), y: int(), width: int(), height: int(), words: str(), text: str(), view: opt(int()) });
@@ -179,10 +179,10 @@ export const Browser = browser.remote("browser", {
 /**
  * Why an agent does not get what it asked for. Of the person: `off` (no key, or Kernel can't be reached), `shared`,
  * `silent` (the session was stopped meanwhile), `person` (has the tab), `taken` (just took it), `waiting` (has not given it back yet). Of the page:
- * `stale` and `gone` (not what was read), `dialog`, `secret`, `blocked`, `network`, `left` (another site now), `late`,
+ * `stale` and `gone` (not what was read), `dialog`, `blocked`, `network`, `left` (another site now), `late`,
  * `failed`. `full`: no more tabs or browsers. `unknown`: it may have been done.
  */
-export const Why = oneOf("", "off", "shared", "silent", "person", "taken", "waiting", "stale", "gone", "dialog", "secret", "blocked", "network", "left", "late", "failed", "full", "unknown");
+export const Why = oneOf("", "off", "shared", "silent", "person", "taken", "waiting", "stale", "gone", "dialog", "blocked", "network", "left", "late", "failed", "full", "unknown");
 export type Why = Static<typeof Why>;
 /** `changes`: `text` is only what is new and what went since the answer before. `said`: what the page said in boxes meanwhile; `note`: what the person said as they gave it back; `done`: how many steps. */
 export const Answer = obj({ why: Why, tab: int(), rev: int(), url: str(), title: str(), text: str(), changes: bool(), part: int(), parts: int(), said: arr(str()), note: str(), done: int() });

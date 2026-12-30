@@ -536,7 +536,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			const text = written(seen, before), read: Read = { rev: last.rev + 1, text, parts: parted(text.lines), view: seen.view }, news = acts ? changed(before, text) : undefined;
 			reads.set(key, read);
 			await alter(person, tab, { rev: read.rev, hidden: last.hidden === "?" || seen.doc === last.hidden ? seen.doc : "" });
-			const why = ({ gone: "gone", secret: "secret", left: "left", late: "late", timeout: "failed", failed: "failed" } as Record<string, Why>)[done.why] ?? "";
+			const why = ({ gone: "gone", left: "left", late: "late", timeout: "failed", failed: "failed" } as Record<string, Why>)[done.why] ?? "";
 			const answer = { ...told(last, read, 1), ...(news === undefined ? {} : { text: news, changes: true }), said: done.said, done: done.done };
 			if (why !== "") throw new Stop(why, answer);
 			return answer;
@@ -900,7 +900,6 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				if (read === undefined || read.rev !== rev || row.rev !== rev) throw new Stop("stale", await load(row, {}, ctx.abortSignal));
 				const facts = steps.map((step) => ("ref" in step && step.ref !== undefined ? named(read.text.refs, step.ref) : undefined));
 				if (steps.some((step, at) => "ref" in step && step.ref !== undefined && facts[at] === undefined)) throw new Stop("gone", told(row, read, 1));
-				if (steps.some((step, at) => facts[at]?.fact.secret === true && step.do !== "click" && step.do !== "scroll")) throw new Stop("secret");
 				const site = siteOf(row.url), pressed: string[] = [];
 				let focus: Fact | undefined;
 				for (const [at, step] of steps.entries()) {
@@ -1071,7 +1070,7 @@ function moving(steps: readonly OnPage[], found: readonly (Found | undefined)[],
 	const spots = planned(steps.map((step, at) => ({ by: step.do === "scroll" ? (step.by ?? 1) : 0, box: found[at]?.fact.box })), view);
 	return steps.map((step, at) => ({
 		do: step.do, ...spots[at]!, words: (found[at]?.fact.words ?? "").slice(0, 100),
-		text: (step.do === "fill" ? step.text : step.do === "select" ? step.option : step.do === "press" ? step.key : step.do === "wait" ? (step.text ?? "") : "").slice(0, 300),
+		text: (step.do === "fill" ? (found[at]?.fact.secret === true ? "•".repeat(Math.min(12, step.text.length)) : step.text) : step.do === "select" ? step.option : step.do === "press" ? step.key : step.do === "wait" ? (step.text ?? "") : "").slice(0, 300),
 	}));
 }
 /** A step as it is done: with what was read there, which is looked at once more before. */

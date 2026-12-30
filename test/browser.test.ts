@@ -185,7 +185,11 @@ test("the person takes over in the middle, signs in, and gives it back", TIME, (
 	assert.equal(it.kernel.profiles.size, 1);
 	const after = await it.now();
 	assert.deepEqual([after.kept, after.unsaved, after.phase], [true, false, "open"]);
-	assert.equal((await it.agent("act", { tab: page.tab, rev: back.rev, steps: [{ do: "fill", ref: 2, text: "x" }] })).why, "secret");
+	it.kernel.now.pace = 200;
+	const signing = it.agent("act", { tab: page.tab, rev: back.rev, steps: [{ do: "fill", ref: "密码", text: "wort" }] });
+	assert.equal((await soon("no step is told", async () => (await it.now()).tabs[0].moves[0])).text, "••••", "the app shows dots");
+	assert.deepEqual([(await signing).why, (await signing).done], ["", 1]);
+	it.kernel.now.pace = 0;
 	assert.deepEqual(await it.mine("giveBack", { tab: page.tab }).catch((error: any) => error.code), "shanhai.browser.not-now");
 	// The next browser has them.
 	await it.mine("quit", {});
@@ -359,7 +363,7 @@ test("a real session's agent gets the page as text, and what to do when it can't
 	const opened = await say("one");
 	assert.match(opened, /tab 1 · rev 1 · https:\/\/shop\.example\/ · 商店/);
 	assert.match(opened, /按钮/);
-	assert.match(await say("two"), /secret|stale: The page isn't/);
+	assert.match(await say("two"), /stale: The page isn't/);
 }, { script: [
 	callAnswer("codemode", { code: `return (await tools.${TOOL}open({ url: "${SHOP}" })).page;` }), "one",
 	callAnswer("codemode", { code: `return await tools.${TOOL}act({ tab: 1, rev: 99, steps: [{ do: "click", ref: 1 }] });` }), "two",
