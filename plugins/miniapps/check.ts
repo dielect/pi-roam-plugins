@@ -29,17 +29,19 @@ export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?
 		if (typeof name !== "string" || !Object.hasOwn(COMPONENTS, name)) return void problems.push(`${path}: ${JSON.stringify(part)?.slice(0, 80)} is no component; for words use Text`);
 		const wrong = checkValue(COMPONENTS[name], part);
 		if (wrong !== undefined) return void problems.push(`${where}${wrong}`);
-		if (typeof part.picture === "string" && pictures?.has(part.picture) === false) problems.push(`${where}/picture: the mini app has no picture "${part.picture}"; it has ${[...pictures].join(", ") || "none"}: give it in \`pictures\``);
-		if ((name === "Row") !== (parent === "List")) problems.push(`${where}: a List has Rows, and nothing else has them`);
+		for (const [field, one] of [["picture", part.picture], ...(part.pictures ?? []).map((one: string, at: number) => [`pictures/${at}`, one])]) if (typeof one === "string" && pictures?.has(one) === false) problems.push(`${where}/${field}: the mini app has no picture "${one}"; it has ${[...pictures].join(", ") || "none"}: give it in \`pictures\``);
+		for (const [one, holds] of [["Row", "List"], ["Note", "Notes"]] as const) if ((name === one) !== (parent === holds)) problems.push(`${where}: a ${holds} has ${one}s, and nothing else has them`);
 		if (part.set !== undefined && !Object.hasOwn(told.local, part.set)) problems.push(`${where}/set: "${part.set}" is not in \`local\``);
 		if (["Toggle", "Slider", "Stepper", "Segments", "Menu", "DatePicker"].includes(name) && (part.tap === undefined) === (part.set === undefined)) problems.push(`${where}: give either \`tap\` or \`set\``);
 		for (const field of ["tap", "remove", "submit"] as const) if (part[field] !== undefined) names(part[field][0], `${where}/${field}`, [...part[field].slice(1), ...(field === "tap" ? chosen(part) : [])]);
 		const children: any[] = part.children ?? [];
-		if (name === "List") {
+		if (name === "List" || name === "Notes") {
 			const keys = children.map((row) => String(row?.key)), twice = keys.find((key, at) => keys.indexOf(key) !== at);
-			if (twice !== undefined) problems.push(`${where}: two rows have the key "${twice}"`);
+			if (twice !== undefined) problems.push(`${where}: two of them have the key "${twice}"`);
 			if (part.move !== undefined && keys.length > 1) names(part.move, `${where}/move`, [children[1].key, children[0].key]);
 			else if (part.move !== undefined && !told.actions.includes(part.move)) names(part.move, `${where}/move`, []);
+			if (part.like !== undefined && keys.length > 0) names(part.like, `${where}/like`, [children[0].key]);
+			else if (part.like !== undefined && !told.actions.includes(part.like)) names(part.like, `${where}/like`, []);
 		}
 		children.forEach((child, at) => walk(child, `${where}/${at}/`, name));
 	};

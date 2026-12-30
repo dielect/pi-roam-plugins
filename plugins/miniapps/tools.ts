@@ -1,12 +1,13 @@
 // The agents' tools for mini apps. Each definition is tried before it is kept, and what is wrong goes back in words.
-import { arr, bool, contribute, forbidden, type JsonObject, lit, map, nullable, obj, opt, str, unknown, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, bool, contribute, forbidden, type JsonObject, lit, map, nullable, obj, oneOf, opt, str, unknown, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { chord, CodemodeSandbox, type ToolOutcome, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { againWhen, answered, defineTool, getThingWith, MAKER_NOTE, makeAsAgents, managedPart, thingHarness, WORKSPACE_FROM } from "@earendil-works/pi-roam/v1/worker/harness";
 import { checked, type Run } from "./check.ts";
 import { MiniAppsKind, NAMESPACE, SWITCHES } from "./contract.ts";
-import { given } from "./data.ts";
+import { given, Refusal } from "./data.ts";
 import { miniapps } from "./plugin.ts";
-import { DESCRIPTION, INSTRUCTIONS, MAKING } from "./instructions.ts";
+import { GUIDES } from "./guides.ts";
+import { DESCRIPTION, HELP, INSTRUCTIONS, MAKING } from "./instructions.ts";
 import { type Data, AppId, LiveApp, MOST, Op, type PictureAbout } from "./live.ts";
 import { prepared } from "./pictures.ts";
 
@@ -32,6 +33,9 @@ function gives(self: any): void {
 		const { worker } = runtime.value.codemode, box = new CodemodeSandbox({ timeoutMs: 3000, memoryLimitBytes: 64 * 1024 * 1024, tools: [], ...(worker === undefined ? {} : { workerUrl: worker }) });
 		try {
 			return await work((code) => box.execute(code) as never);
+		} catch (error) {
+			if (error instanceof Refusal) throw new Refusal(`${error.message}\n${HELP}`);
+			throw error;
 		} finally {
 			await box.close();
 		}
@@ -78,6 +82,14 @@ function gives(self: any): void {
 				// A script's calls keep their subject; the model's own say it here.
 				return { ...answered({ app, version }), details: { subject: { app } } };
 			},
+		}),
+		defineTool({
+			name: "guide",
+			description: "How a mini app is written, with examples: with a layout, by its name, or from components. Read it before you make one. Answers `{ guide }`.",
+			parameters: obj({ about: oneOf(...(Object.keys(GUIDES) as [string, ...string[]])) }),
+			structuredOutputSchema: obj({ guide: str() }),
+			replay: "safe",
+			execute: async ({ about }) => answered({ guide: GUIDES[about]!.text }),
 		}),
 		defineTool({
 			name: "edit",

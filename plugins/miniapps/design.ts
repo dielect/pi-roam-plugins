@@ -45,6 +45,12 @@ export function flaws(app: Part, title: string, bare: boolean): string[] {
 				if (part.style === "title" && wide(part.text, 18) > room * 2) no(`${short(part.text)} is too long for style "title"`);
 				if (bare && part.style !== "code" && [...part.text].length > 280) no(`the text ${short(part.text)} has ${[...part.text].length} letters: a mini app says what counts in a sentence or two, the rest belongs in your answer`);
 				break;
+			case "Notes":
+				if (own !== "App" || (app.children ?? []).length > 1) no("Notes is a whole page: it stands alone, directly in the App");
+				break;
+			case "Note":
+				if (wide(part.title, 15) > 330) no(`the title ${short(part.title)} is too long for a note: up to about 16 letters, the rest in \`text\``);
+				break;
 			case "Section":
 				if (parents.includes("Section")) no("a Section within a Section: one level of them is enough");
 				break;

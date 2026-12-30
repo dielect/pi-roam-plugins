@@ -12,7 +12,7 @@ export const MOST = { source: 256 * 1024, rows: 5000, bytes: 1024 * 1024, perCal
 /** Names an action, with what it is given; a control adds what the person chose. */
 const Tap = arr(unknown(), { min: 1, max: 6 });
 const Words = str({ max: 4000 }), Short = str({ max: 200 }), Tone = oneOf("plain", "good", "warn", "bad", "quiet"), Name = str({ min: 1, max: 60 });
-const Symbol = str({ min: 1, max: 60 }), Children = opt(arr(unknown(), { max: 2000 })), Key = opt(union([str({ max: 200 }), num()]));
+const Symbol = str({ min: 1, max: 60 }), Children = opt(arr(unknown(), { max: 2000 })), Key = opt(union([str({ max: 200 }), num()])), Id = union([str({ min: 1, max: 200 }), num()]);
 const part = <F extends object>(name: string, fields: F) => obj({ component: lit(name), key: Key, ...fields } as never) as any;
 /** Moves on by itself for as long as it is said; what comes, goes and changes moves anyway. */
 const Motion = opt(oneOf("pulse", "bounce", "spin", "breathe"));
@@ -29,6 +29,10 @@ export const COMPONENTS: Readonly<Record<string, any>> = {
 	Divider: part("Divider", {}),
 	/** One of the mini app's own pictures, by its id. `own`: as it is; `round`: a face, or a sign. */
 	Image: part("Image", { picture: Name, about: opt(Short), shape: opt(oneOf("own", "wide", "square", "round")) }),
+	/** A layout: it has the App to itself. `like`: an action that is given a note's key; `liked`: the keys of those that are. */
+	Notes: part("Notes", { style: opt(oneOf("stroll", "compact", "airy")), like: opt(Name), liked: opt(arr(Id, { max: 2000 })), empty: opt(Short), children: Children }),
+	/** The first of its pictures is its cover. */
+	Note: part("Note", { key: Id, title: Short, note: opt(nullable(Short)), icon: opt(Symbol), pictures: opt(arr(Name, { max: 9 })), text: opt(nullable(Words)) }),
 	Text: part("Text", { text: Words, style: opt(oneOf("body", "title", "note", "display", "code")), tone: opt(Tone), align: opt(oneOf("leading", "center", "trailing")) }),
 	Icon: part("Icon", { name: Symbol, size: opt(oneOf("small", "medium", "large")), tone: opt(Tone), motion: Motion }),
 	Badge: part("Badge", { text: Short, tone: opt(Tone), motion: Motion }),
@@ -46,7 +50,7 @@ export const COMPONENTS: Readonly<Record<string, any>> = {
 	Field: part("Field", { title: opt(Short), value: Words, hint: opt(Short), kind: opt(oneOf("text", "number", "long")), set: Name, submit: opt(Tap) }),
 	DatePicker: part("DatePicker", { title: Short, value: str({ max: 40 }), time: opt(bool()), ...BOUND }),
 	List: part("List", { empty: opt(Short), move: opt(Name), children: Children }),
-	Row: part("Row", { key: union([str({ min: 1, max: 200 }), num()]), title: Words, note: opt(nullable(Short)), detail: opt(nullable(Short)), icon: opt(Symbol), picture: opt(nullable(Name)), tone: opt(Tone), check: opt(bool()), tap: opt(Tap), remove: opt(Tap) }),
+	Row: part("Row", { key: Id, title: Words, note: opt(nullable(Short)), detail: opt(nullable(Short)), icon: opt(Symbol), picture: opt(nullable(Name)), tone: opt(Tone), check: opt(bool()), tap: opt(Tap), remove: opt(Tap) }),
 };
 
 // MARK: Its data
@@ -130,5 +134,5 @@ export type AppId = IdOf<typeof LiveApp>;
 export const AppId = str<AppId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 export const AboutApps = miniapps.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });

@@ -5,7 +5,8 @@ import { CodemodeSandbox } from "@earendil-works/pi-roam/v1/worker";
 import { checked, type Run } from "../plugins/miniapps/check.ts";
 import { applied, joined, Refusal } from "../plugins/miniapps/data.ts";
 import { flaws, wide } from "../plugins/miniapps/design.ts";
-import { EXAMPLES, MAKING } from "../plugins/miniapps/instructions.ts";
+import { GUIDES, LAYOUTS } from "../plugins/miniapps/guides.ts";
+import { DESCRIPTION, INSTRUCTIONS, MAKING } from "../plugins/miniapps/instructions.ts";
 
 const sample = (name: string) => readFileSync(new URL(`miniapps/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
 const refused = (what: RegExp) => (error: unknown) => error instanceof Refusal && (what.test(error.message) || (console.error(error.message), false));
@@ -18,10 +19,14 @@ test("what is right passes, tapped everywhere", async () => {
 });
 
 test("what agents are shown as good passes", async () => {
-	for (const { source, pictures = [] } of EXAMPLES) {
-		assert.ok(MAKING.includes(source));
+	for (const { examples, text } of Object.values(GUIDES)) for (const { source, pictures } of examples) {
+		assert.ok(text.includes(source));
 		assert.ok((await checked(source, {}, NONE, run, at, { pictures: new Set(pictures) })).definition.title);
 	}
+	for (const name of Object.keys(LAYOUTS)) assert.ok(GUIDES[name] !== undefined && MAKING.includes(`- ${name}: `), name);
+	// It goes with every request, whether a mini app is made or not: what it takes to write one is read when it is.
+	const always = [DESCRIPTION, MAKING, INSTRUCTIONS].join("").length;
+	assert.ok(always < 3500, `${always} letters`);
 });
 
 test("the first data is tried with the mini app", async () => {
@@ -97,4 +102,18 @@ test("changes of several at once lose nothing, and twice is once", () => {
 	assert.throws(() => applied(data, now, [{ op: "add", list: "__proto__", id: "q", fields: {} }]), refused(/no list/));
 	assert.throws(() => joined(data, { lists: { a: { n: "text" } } }), refused(/another name/));
 	assert.deepEqual(joined(data, { lists: { a: { more: "bool" } } }).lists!.a, { n: "number", t: "text", more: "bool" });
+});
+
+test("notes are held to what they are for", async () => {
+	const notes = (fields: string, ...children: string[]) => `export default { title: "t", data: { lists: { liked: {} } }, view: ({ lists }) => App([Notes({ ${fields} children: [${children.join(", ")}] })]), actions: { like: ({ lists }, key) => { if (lists.liked.get(key)) lists.liked.delete(key); else lists.liked.add({ id: key }); } } }`;
+	const note = (key: string, more = 'pictures: ["lake"]') => `Note({ key: "${key}", title: "湖", ${more} })`, has = { pictures: new Set(["lake"]) }, wrong = (source: string, what: RegExp) => assert.rejects(checked(source, {}, NONE, run, at, has), refused(what));
+	await checked(notes('like: "like", liked: lists.liked.map((one) => one.id),', note("a"), note("b"), note("c", "")), {}, NONE, run, at, has);
+	await checked(notes(""), {}, NONE, run, at, has);
+	await checked(notes("", note("a", "")), {}, NONE, run, at, has);
+	await wrong(notes("", note("a"), note("a")), /two of them have the key "a"/);
+	await wrong(notes("", note("a", 'pictures: ["lake", "hill"]')), /pictures\/1: the mini app has no picture "hill"/);
+	await wrong(notes('like: "love",', note("a")), /no action "love"/);
+	await wrong(notes("").replace("App([", "App([Divider(), "), /stands alone/);
+	await wrong("export default { title: 't', view: () => App([Note({ key: 1, title: 'a' })]) }", /a Notes has Notes/);
+	await wrong(notes("", note("a").replace("湖", "湖".repeat(30))), /too long for a note/);
 });
