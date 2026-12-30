@@ -2,7 +2,7 @@ import { method, nul, obj, opt, Server, type Static, str, union } from "@earendi
 import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { images } from "./plugin.ts";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 /** Which version of the plugin answers: how the app finds out that it can offer this. For whoever is signed in. */
 export const About = images.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });

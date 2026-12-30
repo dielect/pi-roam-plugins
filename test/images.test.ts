@@ -11,13 +11,15 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { agentTool, BACKGROUND_CONTEXT as context, ThingsList, until, uuidv7, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { CredentialSignIn, flowOf } from "@earendil-works/pi-roam/v1/auth";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { ModelToolsKind } from "@earendil-works/pi-roam/v1/model-tools";
+import { CompatibleKind } from "@earendil-works/pi-roam/v1/providers";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, owner, person, TEST_MODEL_PROVIDER, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { About, Choice, ImageModel, VERSION } from "../plugins/images/contract.ts";
-import { LIGHT } from "../plugins/images/lighter.ts";
+import { GONE, LIGHT, leaves, TOGETHER } from "../plugins/images/lighter.ts";
 import { generateImages, sizeOf } from "../plugins/images/openai.ts";
 import manifest from "../plugins/images/plugin.json" with { type: "json" };
 
@@ -161,41 +163,107 @@ function noise(wide: number, high: number): Buffer {
 	return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), part("IHDR", head), part("IDAT", deflateSync(rows, { level: 1 })), part("IEND", Buffer.alloc(0))]);
 }
 
-test("a heavy picture that an agent looks at is light in the conversation, and whole on its disk", { timeout: 90_000 }, async () => {
-	const folder = mkdtempSync(join(tmpdir(), "roam-images-")), heavy = join(folder, "heavy.png"), medium = join(folder, "medium.png"), small = join(folder, "small.png"), painted = noise(1100, 900);
-	assert.ok(painted.length > 2_500_000);
-	writeFileSync(heavy, painted);
-	// A script of Pi Roam's can't hold much more of a picture than this.
-	writeFileSync(medium, noise(700, 600));
-	writeFileSync(small, noise(200, 100));
-	const looks = (path: string) => callAnswer("read", { path }), shows = callAnswer("codemode", { code: `image(await tools.read({ path: ${JSON.stringify(medium)} }))` });
-	const server: any = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
+test("which pictures stay behind", () => {
+	const of = (...all: [weight: number, turn: number][]) => [...leaves(all.map(([weight, turn]) => ({ weight: weight * LIGHT, turn })))];
+	assert.deepEqual(of(), []);
+	assert.deepEqual(of([1, 0], [1, 0], [1, 1], [1, 2]), [], "as much as there may be");
+	// The old make way, to half of it; with the next one none has to go again, so that the request begins as it did.
+	assert.deepEqual(of([1, 0], [1, 1], [1, 2], [1, 3], [1, 4]), [0, 1, 2]);
+	assert.deepEqual(of([1, 0], [1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6]), [0, 1, 2]);
+	// What came together stays together, as long as it can.
+	assert.deepEqual(of([1, 0], [1, 1], [1, 2], [1, 2], [1, 2], [1, 2]), [0, 1]);
+	assert.deepEqual(of([1, 0], [1, 0], [1, 0], [1, 0], [1, 0], [1, 0]), [0, 1]);
+	assert.deepEqual(of([9, 0]), [], "one alone goes, whatever it weighs");
+});
+
+/** Speaks OpenAI's chat API and takes no request above `most` bytes, as many servers do. */
+async function narrow(most: number) {
+	const taken: any[] = [], refused: number[] = [];
+	const server = createServer(async (request, response) => {
+		const parts: Buffer[] = [];
+		for await (const part of request) parts.push(part as Buffer);
+		const body = Buffer.concat(parts);
+		if (!request.url!.endsWith("/chat/completions")) return response.writeHead(200, { "content-type": "application/json" }).end('{"object":"list","data":[]}');
+		if (body.length > most) {
+			refused.push(body.length);
+			return response.writeHead(413, { "content-type": "text/plain" }).end("Request Entity Too Large");
+		}
+		const asked = JSON.parse(body.toString()), last = asked.messages.at(-1), path = last.role === "user" ? JSON.stringify(last.content).match(/open (\/[^\s"]+)/)?.[1] : undefined;
+		if (path === undefined) taken.push(asked);
+		response.writeHead(200, { "content-type": "text/event-stream" });
+		const chunk = (delta: object, finish_reason: string | null) => response.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "eyes", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+		if (path === undefined) chunk({ role: "assistant", content: `answer ${taken.length}` }, null);
+		else chunk({ role: "assistant", tool_calls: [{ index: 0, id: `call-${taken.length}`, type: "function", function: { name: "read", arguments: JSON.stringify({ path }) } }] }, null);
+		chunk({}, path === undefined ? "stop" : "tool_calls");
+		response.end("data: [DONE]\n\n");
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	return { taken, refused, address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, close: () => (server.closeAllConnections(), server.close()) };
+}
+
+test("many heavy pictures go through a server that takes little, and stay as they are for a person", { timeout: 90_000 }, async () => {
+	const folder = mkdtempSync(join(tmpdir(), "roam-images-")), names = Array.from({ length: 7 }, (_, index) => `shot${index}.png`), eyes = await narrow(7_000_000);
+	for (const name of names) writeFileSync(join(folder, name), noise(1000, 800));
+	const server: any = await testServer({ plugins: [PLUGIN] }, context);
 	try {
 		const me = await owner(server, context), pi: any = await server.host.root(async (ctx: any) => (await ctx.get(Things, {})).pi({}, ctx), context);
-		const provider = await testModelProvider(server, { workspace: pi, by: me, script: [looks(heavy), "one", looks(small), "two", shows, "three"] }, context);
 		await (await server.client(me, context)).root(async (ctx: any) => {
-			const make = async (workspace: string, kind: string, name: string, input: object) => (await (withTicks(await ctx.get(Workspace, { workspace } as never), "make" as never) as any).makeWorkspace({ kind, name, input }, ctx)).workspace;
-			const machine = ((await until((await ctx.get(ThingsList, { workspace: pi, kind: ThisDevice.name, from: "" })).list, () => true, ctx)) as any).rows[0].thing;
-			const session = await make(await make(pi, Project.name, "项目", { machine, folder }), SessionWorkspace.name, "会话", { model: { provider, model: ids.model("faux-1"), thinking: "off" } });
-			const talk: any = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN } as never), read = withTicks(talk, "read" as never) as any;
-			/** The picture that the model got last, and its bytes. */
-			const seen = async (answer: string) => {
-				await (withTicks(talk, "send" as never) as any).submit({ parts: ["go"], whenBusy: "steer", requestId: uuidv7() }, ctx);
-				const now: any = await until(read.view, (value: any) => JSON.stringify((value?.entries ?? []).filter(({ kind }: any) => kind === "pi.assistant").at(-1) ?? "").includes(`"${answer}"`), ctx);
-				const result = now.entries.filter(({ kind }: any) => kind === "pi.tool-result").at(-1), picture = result.model[0].content.find(({ type }: any) => type === "image");
-				assert.ok(picture, JSON.stringify(result.model[0].content));
-				const bytes: Uint8Array = await read.image(picture.ref, ctx);
-				return { type: picture.mimeType, size: [picture.width, picture.height], weighs: Math.ceil(bytes.length / 3) * 4 };
+			const making = async (workspace: string) => withTicks(await ctx.get(Workspace, { workspace } as never), "make" as never) as any;
+			const make = async (workspace: string, kind: string, name: string, input: object) => (await (await making(workspace)).makeWorkspace({ kind, name, input }, ctx)).workspace;
+			const flows: any = await ctx.get(CredentialSignIn, {});
+			const connects = async (tries = 5): Promise<string> => {
+				const attempt = await flows.start({ flow: flowOf(CompatibleKind), method: "api_key" }, ctx);
+				const asks: any = await until(flows.attempt, (now: any) => now?.attempt === attempt && now.prompt != null, ctx);
+				await flows.answer({ prompt: asks.prompt.prompt, value: "sk-eyes" }, ctx);
+				await until(flows.attempt, (now: any) => now?.attempt === attempt && now.status === "done", ctx);
+				try {
+					return (await (await making(pi)).makeThing({ kind: CompatibleKind.name, name: "Eyes", input: { attempt, connection: { api: "openai-completions", baseUrl: eyes.address } } }, ctx)).thing;
+				} catch (error: any) {
+					// A server that has only just started may not have its vault yet; to try again is what Pi Roam says of it.
+					if (tries === 1 || !String(error.code).endsWith("vault-failed")) throw error;
+					await new Promise((done) => setTimeout(done, 300));
+					return connects(tries - 1);
+				}
 			};
-			for (const [answer, type, size] of [["one", "image/jpeg", [1100, 900]], ["two", "image/png", [200, 100]], ["three", "image/jpeg", [700, 600]]] as const) {
-				const got = await seen(answer);
-				assert.deepEqual([got.type, got.size], [type, size], answer);
-				assert.ok(got.weighs <= LIGHT, `${answer}: ${got.weighs}`);
-			}
+			const provider = await connects();
+			const configure: any = withTicks(await ctx.get(CompatibleKind.contract, { workspace: pi, thing: provider } as never) as never, "configure" as never);
+			const { connection, modelOverrides, revision }: any = await until(configure.config, () => true, ctx);
+			await configure.replaceConfig({ revision, config: { ...connection, models: [{ id: "eyes", name: "Eyes", reasoning: false, input: ["text", "image"], contextWindow: 200_000, maxTokens: 1000 }], modelOverrides } }, ctx);
+			const machine = ((await until((await ctx.get(ThingsList, { workspace: pi, kind: ThisDevice.name, from: "" })).list, () => true, ctx)) as any).rows[0].thing;
+			const session = await make(await make(pi, Project.name, "项目", { machine, folder }), SessionWorkspace.name, "会话", { model: { provider, model: ids.model("eyes"), thinking: "off" } });
+			const talk: any = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN } as never), read = withTicks(talk, "read" as never) as any;
+			let asked = 0;
+			/** What the model got of it, as it went over the wire. */
+			const say = async (words: string, ...shown: string[]) => {
+				const answer = `answer ${++asked}`;
+				await (withTicks(talk, "send" as never) as any).submit({ parts: [words, ...shown.flatMap((name) => [" ", { kind: "mention", type: "pi.files.file", subject: { machine, path: join(folder, name) }, label: name }])], whenBusy: "steer", requestId: uuidv7() }, ctx);
+				const now: any = await until(read.view, (value: any) => JSON.stringify((value?.entries ?? []).filter(({ kind }: any) => kind === "pi.assistant").at(-1) ?? "").match(new RegExp(`"${answer}"|"stopReason":"error"`)) !== null, ctx);
+				const messages = eyes.taken.at(-1)?.messages ?? [], parts = messages.flatMap(({ content }: any) => (Array.isArray(content) ? content : []));
+				return { now, messages, pictures: parts.filter(({ type }: any) => type === "image_url").map(({ image_url }: any) => image_url.url as string), gone: parts.filter(({ text }: any) => text === GONE).length };
+			};
+			const first = await say("look", ...names.slice(0, 4));
+			assert.deepEqual([eyes.refused, first.pictures.length, first.gone], [[], 4, 0]);
+			assert.ok(first.pictures.every((one: string) => one.startsWith("data:image/jpeg;base64,")));
+			// In the conversation they are as they came.
+			const entry = first.now.entries.find(({ kind }: any) => kind === "pi.harness.input"), part = entry.model[0].content.findIndex(({ type, emptied }: any) => type === "image" || emptied?.type === "image");
+			assert.equal((await read.image({ kind: "entry", entry: entry.id, message: 0, part }, ctx))[0], 0x89);
+
+			const second = await say("look", ...names.slice(4));
+			assert.deepEqual([eyes.refused, second.pictures.length, second.gone], [[], 3, 4], "the new ones, and none of before");
+			assert.ok(second.pictures.reduce((sum: number, one: string) => sum + one.length, 0) <= TOGETHER + 100);
+			const third = await say("go on");
+			assert.deepEqual([eyes.refused, third.pictures], [[], second.pictures]);
+			assert.equal(JSON.stringify(third.messages.slice(0, second.messages.length)), JSON.stringify(second.messages), "it begins as the one before did");
+
+			// One that the agent opens itself.
+			const fourth = await say(`open ${join(folder, names[0]!)}`), result = fourth.now.entries.filter(({ kind }: any) => kind === "pi.tool-result").at(-1), content = result.model[0].content, at = content.findIndex(({ type }: any) => type === "image");
+			assert.deepEqual(eyes.refused, []);
+			assert.ok(fourth.pictures.at(-1)!.startsWith("data:image/jpeg;base64,") && fourth.pictures.at(-1)!.length <= LIGHT + 100);
+			assert.ok(Buffer.from(await read.image(content[at].ref, ctx)).equals(readFileSync(join(folder, names[0]!))), "a person sees it whole");
 		}, context);
-		assert.ok(readFileSync(heavy).equals(painted), "the file is left alone");
 	} finally {
 		await server.close(context);
+		eyes.close();
 		rmSync(folder, { recursive: true, force: true });
 	}
 });
