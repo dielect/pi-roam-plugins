@@ -13,7 +13,7 @@ const READ = "tools.shanhai__miniapps__miniapp__guide";
 export const MAKING = [
 	`**Read first how one is written**, in code mode: \`${READ}({ about })\`, with a layout's name or "components". Once in a conversation is enough for each; what is guessed does not run.`,
 	"A layout is a whole page the phone draws, and looks better than what is put together from components: where what you have is of its kind, take it.",
-	[...Object.entries(LAYOUTS).map(([name, what]) => `- ${name}: ${what}`), "- components: everything else: figures, charts, tables, lists, forms, controls, pictures among them."].join("\n"),
+	[...Object.entries(LAYOUTS).map(([name, what]) => `- ${name}: ${what}`), "- components: everything else: figures, charts, tables, lists, forms, controls, pictures among them.", "- network, beside one of these: it reads something from the web by itself (weather, prices, a sensor), or switches something real (a light, a scene, music)."].join("\n"),
 ].join("\n\n");
 
 /** Of the tools that go on with one, behind code mode. */

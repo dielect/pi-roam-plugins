@@ -90,3 +90,5 @@ export const given = (data: Data, { rows, values }: Now): { lists: Record<string
 	lists: Object.fromEntries(Object.keys(data.lists ?? {}).map((list) => [list, rows.filter((row) => row.list === list).sort((a, b) => a.at - b.at).map(({ id, fields }) => ({ ...fields, id }))])),
 	values: started(data, values),
 });
+/** With how what it reads came in. */
+export const reading = (reads: readonly { readonly name: string; readonly at: number; readonly fault: string }[]) => Object.fromEntries(reads.map(({ name, at, fault }) => [name, { at: at === 0 ? null : new Date(at).toISOString(), fault: fault === "" ? null : fault }]));

@@ -13,6 +13,7 @@ import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/
 import { callAnswer, ids, owner, person, TEST_MODEL_PROVIDER, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MiniAppsKind } from "../plugins/miniapps/contract.ts";
 import { AboutApps, LiveApp, VERSION } from "../plugins/miniapps/live.ts";
+import { device, HERE } from "./device.ts";
 import manifest from "../plugins/miniapps/plugin.json" with { type: "json" };
 
 const PLUGIN = fileURLToPath(new URL("../plugins/miniapps/", import.meta.url)), TOOL = "shanhai__miniapps__miniapp__";
@@ -206,3 +207,51 @@ test("switched off, agents hear of no mini apps, and what was made stays", { tim
 	await flip(false);
 	assert.ok((await it.say("four")).isError);
 }));
+
+test("a mini app connects once a person allowed it", { skip: HERE === undefined && "this computer is in no network", timeout: 45_000 }, async () => {
+	const seen: { method: string; key: string | undefined; body: string }[] = [];
+	let on = false;
+	const lamp = await device(({ method, headers }, body) => { seen.push({ method: method!, key: headers.authorization, body }); if (method === "POST") on = JSON.parse(body).on; return { text: JSON.stringify({ on }) }; });
+	const origin = `http://${HERE}:${lamp.port}`, source = `export default { title: "灯", icon: "lightbulb", data: { values: { on: { type: "bool", start: false }, wished: { type: "bool", start: false } } },
+		sources: { lamp: { title: "灯的状态", url: "${origin}/lamp", every: 2, secret: "令牌", example: { on: true } } },
+		commands: { set: { title: "开关灯", method: "POST", url: "${origin}/lamp", params: { on: "bool" }, secret: "令牌", then: "lamp" } },
+		receive: { lamp: ({ values }, answer) => { values.on = answer.on; } },
+		view: ({ values }) => App([Toggle({ title: "灯", value: values.on, tap: ["turn"] })]),
+		actions: { turn: ({ values }, on) => { values.wished = on; call("set", { on }); } } }`;
+	try {
+		await world([runs(`const made = await app.make({ source: ${JSON.stringify(source)} }); store("app", made.app); return made;`), "one", runs("return await app.look({ app: load('app') });"), "two"], async (it) => {
+			const made = await it.say("one");
+			assert.ok(!made.isError, words(made));
+			assert.match(words(await it.say("two")), /waitsForThePerson/);
+			await it.as(it.me, async (ctx: any) => {
+				const { ref, read, use } = await it.appIn(ctx), write: any = withTicks(ref, "write" as never), ops = [{ op: "value", name: "wished", value: true }];
+				const links = (is: (now: any) => boolean) => until(read.links, (now: any) => now !== undefined && is(now), ctx) as Promise<any>;
+				const [ask] = (await links(({ asks }) => asks.length === 1)).asks;
+				assert.deepEqual([ask.origin, ask.near, ask.allowed, ask.secrets], [origin, true, false, [{ name: "令牌", had: false }]]);
+				await use.watch({ again: false }, ctx);
+				await assert.rejects(use.send({ calls: [{ name: "set", params: { on: true } }], ops }, ctx), /还没有同意/);
+				await new Promise((done) => setTimeout(done, 1600));
+				assert.equal(seen.length, 0, "nothing goes out before");
+				const yes = { origin, print: ask.print, near: true, secrets: { 令牌: "s3cret-key" }, careful: [] };
+				await assert.rejects(write.allow({ ...yes, secrets: {} }, ctx), /还没有填/);
+				await assert.rejects(write.allow({ ...yes, print: "other" }, ctx), /刚刚变了/);
+				await write.allow(yes, ctx);
+				await links(({ asks, reads }) => asks[0].allowed && reads[0]?.waits === 1);
+				const [answer] = await read.answers({ name: "lamp" }, ctx);
+				assert.deepEqual([JSON.parse(answer.text), seen[0]!.key], [{ on: false }, "Bearer s3cret-key"]);
+				const took = { name: "lamp", at: answer.at, ops: [{ op: "value", name: "on", value: false }] }, { rev } = await use.took(took, ctx);
+				assert.equal((await use.took({ ...took, ops: [{ op: "value", name: "on", value: true }] }, ctx)).rev, rev, "of two phones the first one counts");
+				await assert.rejects(use.send({ calls: [{ name: "set", params: { on: "yes" } }], ops }, ctx));
+				await use.send({ calls: [{ name: "set", params: { on: true } }], ops }, ctx);
+				assert.deepEqual(seen.filter(({ method }) => method === "POST"), [{ method: "POST", key: "Bearer s3cret-key", body: '{"on":true}' }]);
+				await links(({ reads }) => reads[0].waits === 1);
+				assert.deepEqual(JSON.parse((await read.answers({ name: "lamp" }, ctx)).at(-1).text), { on: true }, "it is read again right after");
+				const all = await read.readAll(ctx);
+				assert.ok(!JSON.stringify([all, read.links.value]).includes("s3cret"), "a secret is never given back");
+				assert.equal(all.values.find(({ name }: any) => name === "wished").value, true);
+				await write.disallow({ origin }, ctx);
+				await assert.rejects(use.send({ calls: [{ name: "set", params: { on: false } }], ops }, ctx), /还没有同意/);
+			});
+		});
+	} finally { await lamp.close(); }
+});

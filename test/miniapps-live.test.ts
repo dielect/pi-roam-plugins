@@ -117,3 +117,34 @@ test("notes are held to what they are for", async () => {
 	await wrong("export default { title: 't', view: () => App([Note({ key: 1, title: 'a' })]) }", /a Notes has Notes/);
 	await wrong(notes("", note("a").replace("湖", "湖".repeat(30))), /too long for a note/);
 });
+
+test("a checklist and a slip are held to what they are for", async () => {
+	const wrong = (source: string, what: RegExp) => assert.rejects(checked(source, {}, NONE, run, at), refused(what));
+	const list = (fields: string, items = 'Item({ key: "a", title: "灯" })', actions = "check: ({ lists }, keys, done) => { for (const key of keys) if (done) lists.done.add({ id: key }); else lists.done.delete(key); }") => `export default { title: "t", data: { lists: { done: {} } }, view: ({ lists }) => App([Checklist({ ${fields} done: lists.done.map((one) => one.id), children: [${items}] })]), actions: { ${actions} } }`;
+	await checked(list('check: "check",'), {}, NONE, run, at);
+	await checked(list('check: "check",', ""), {}, NONE, run, at);
+	await wrong(list(""), /check/);
+	await wrong(list('check: "check", add: "more",'), /no action "more"/);
+	await wrong(list('check: "check",', undefined, "check: (state, keys) => keys.none.x"), /action check/);
+	await wrong(list('check: "check",', 'Item({ key: "a", title: "灯" }), Item({ key: "a", title: "灯" })'), /have the key "a"/);
+	const slip = (inside: string, more = "") => `export default { title: "t", data: { values: { n: { type: "number", start: 1 } } }, view: ({ values }) => App([Slip({ label: "共", value: "1", children: [${inside}] })${more}]), actions: { set: ({ values }, n) => { values.n = n; } } }`, amount = 'Amount({ title: "金额", value: values.n, tap: ["set"] })';
+	await checked(slip(amount), {}, NONE, run, at);
+	await wrong(slip(amount, ", Divider()"), /stands alone/);
+	await wrong(slip(""), /one to five/);
+	await wrong(slip('Text({ text: "a" })'), /a Slip has/);
+	await wrong(slip('Amount({ title: "金额", value: 1 })'), /either `tap` or `set`/);
+});
+
+test("the other layouts are held to what they are for", async () => {
+	const has = { pictures: new Set(["a"]) }, wrong = (view: string, what: RegExp) => assert.rejects(checked(`export default { title: "t", view: () => App([${view}]), actions: { go: () => {} } }`, {}, NONE, run, at, has), refused(what)), right = (view: string) => checked(`export default { title: "t", view: () => App([${view}]), actions: { go: () => {} } }`, {}, NONE, run, at, has);
+	const poster = 'Poster({ key: 1, title: "燃沙", picture: "a" })';
+	await right(`Posters({ wish: "go", children: [Shelf({ title: "一", children: [${poster}] }), Shelf({ title: "二", children: [${poster}] })] })`);
+	await wrong(`Posters([${poster}])`, /a Shelf has Posters/);
+	await wrong(`Posters({ wish: "no", children: [Shelf({ title: "一", children: [${poster}] })] })`, /no action "no"/);
+	await wrong('Journal({ name: "A", title: "b", cover: "b", children: [] })', /cover: the mini app has no picture "b"/);
+	await wrong('Story([Scene({ key: 1, title: "风", picture: "b" })])', /no picture "b"/);
+	await wrong(`Story([Scene({ key: 1, title: "${"风".repeat(40)}" })])`, /too long for a picture/);
+	await wrong('Album({ collect: "no", children: [Specimen({ key: 1, title: "花" })] })', /no action "no"/);
+	await right('Breath({ minutes: [25], rhythms: [{ title: "专注", phases: [{ word: "专注", seconds: 1500, to: "still" }] }], done: "go" })');
+	await wrong('Breath({ minutes: [], rhythms: [] })', /minutes/);
+});

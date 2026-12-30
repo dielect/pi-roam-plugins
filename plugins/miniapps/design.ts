@@ -46,7 +46,37 @@ export function flaws(app: Part, title: string, bare: boolean): string[] {
 				if (bare && part.style !== "code" && [...part.text].length > 280) no(`the text ${short(part.text)} has ${[...part.text].length} letters: a mini app says what counts in a sentence or two, the rest belongs in your answer`);
 				break;
 			case "Notes":
-				if (own !== "App" || (app.children ?? []).length > 1) no("Notes is a whole page: it stands alone, directly in the App");
+			case "Checklist":
+			case "Slip":
+			case "Posters":
+			case "Journal":
+			case "Story":
+			case "Album":
+			case "Breath":
+			case "Console":
+			case "Track":
+				if (own !== "App" || (app.children ?? []).length > 1) no(`${part.component} is a whole page: it stands alone, directly in the App`);
+				if (part.component === "Slip" && (children.length < 1 || children.length > 5)) no("a Slip has one to five things to set");
+				if (part.component === "Console" && children.length > 4) no(`${children.length} faders: 4 at most`);
+				if (part.component === "Console" && wide(part.preset ?? "", 15) > 150) no(`the preset ${short(part.preset)} is too long for the display: up to 8 letters`);
+				if (part.component === "Track") {
+					for (const end of [part.from, part.to]) if (wide(end.code, 41) > 135) no(`${short(end.code)} is too long to stand large: a code or a short name, up to 3 Chinese or 5 Latin letters; the rest in \`title\``);
+					for (const { label, value } of part.details ?? []) if (wide(value, 22) > 105 || wide(label, 13) > 105) no(`the detail ${short(label)}: ${short(value)} is too long: three stand side by side`);
+				}
+				if (part.component === "Slip" && wide(part.value, 40) > 330) no(`the result ${short(part.value)} is too long: a number, with its unit in \`unit\``);
+				break;
+			case "Channel":
+				if (wide(part.title, 13) > 56) no(`the channel ${short(part.title)} is too long: up to 4 letters`);
+				break;
+			case "Poster":
+				if (wide(part.title, 15) > 200) no(`the title ${short(part.title)} is too long for a poster: up to about 12 letters, the rest in \`text\``);
+				break;
+			case "Scene":
+				if (wide(part.title, 25) > 640) no(`the title ${short(part.title)} is too long for a picture: up to about 14 letters, the rest in \`text\``);
+				if (wide(part.text ?? "", 15) > 760) no(`${short(part.text)} is too long to stand on a picture: a sentence; what is to be read is a Journal`);
+				break;
+			case "Item":
+				if (bare && wide(part.title, 16) > 560) no(`${short(part.title)} is too long for a list to tick off: what to do in a few words`);
 				break;
 			case "Note":
 				if (wide(part.title, 15) > 330) no(`the title ${short(part.title)} is too long for a note: up to about 16 letters, the rest in \`text\``);

@@ -17,8 +17,10 @@ function runtime(names: readonly string[]) {
 		};
 	}
 	let made: any, doing: any;
-	const only = (what: string) => { if (doing === undefined) throw new Error(`${what} works only in an action, which a person's tap starts`); return doing; };
+	const only = (what: string) => { if (doing?.asks === undefined) throw new Error(`${what} works only in an action, which a person's tap starts`); return doing; };
 	scope.ask = (text: string, data: any = null) => void only("ask").asks.push({ text: String(text), data: copy(data) });
+	/** Sends one of its `commands`, as its person's tap. It goes once the action is over, before what the action changes counts. */
+	scope.call = (name: string, params: any = {}) => void only("call").calls.push({ name: String(name), params: copy(params) });
 
 	/** A list to change: rows by id, and what was done to them noted. */
 	const rowsOf = (name: string, rows: any[], ops: any[]) => {
@@ -55,35 +57,56 @@ function runtime(names: readonly string[]) {
 				all.splice(to < 0 ? all.length : to, 0, row);
 				ops.push({ op: "move", list: name, id, before: to < 0 ? null : before });
 			},
+			/** As what was just read has it: by id, those that are in both keep whatever isn't said here. */
+			replace: (rows: any[]) => {
+				const next = rows.map((row) => ({ ...copy(row), id: String(row.id) })), ids = new Set(next.map(({ id }) => id));
+				for (const { id } of [...all]) if (!ids.has(id)) { all.splice(at(id), 1); ops.push({ op: "delete", list: name, id }); }
+				for (const { id, ...fields } of next) {
+					const row = all[at(id)];
+					if (row === undefined) { all.push({ ...fields, id }); ops.push({ op: "add", list: name, id, fields }); continue; }
+					const other = Object.fromEntries(Object.entries(fields).filter(([key, value]) => (row[key] ?? null) !== (value ?? null)));
+					if (Object.keys(other).length > 0) { Object.assign(row, other); ops.push({ op: "set", list: name, id, fields: other }); }
+				}
+			},
 			all: () => freeze(copy(all)),
 			now: all,
 		};
 	};
-	const state = (given: any) => ({ lists: { ...given.lists }, values: { ...given.values }, local: { ...copy(made.local ?? {}), ...given.local }, now: given.now });
+	const state = (given: any) => ({ lists: { ...given.lists }, values: { ...given.values }, local: { ...copy(made.local ?? {}), ...given.local }, now: given.now, sources: { ...given.sources } });
+	/** Its data to change, for `work`, and all that came of it. */
+	const changing = (given: any, work: (hands: any) => void) => {
+		const now = state(given), ops: any[] = [], lists = Object.fromEntries(Object.keys(made.data?.lists ?? {}).map((list) => [list, rowsOf(list, now.lists[list] ?? [], ops)])), values = copy(now.values);
+		work({
+			lists: Object.fromEntries(Object.entries(lists).map(([list, { now: _, ...hands }]) => [list, hands])),
+			values: new Proxy(values, { set: (to, key, value) => { if ((to[key] ?? null) !== (value ?? null)) ops.push({ op: "value", name: key, value: copy(value ?? null) }); to[key] = value; return true; } }),
+			local: now.local, now: now.now, sources: now.sources,
+		});
+		return { ops, local: now.local, lists: Object.fromEntries(Object.entries(lists).map(([list, { now }]) => [list, now])), values, sources: now.sources };
+	};
 
 	scope.__app = {
-		load: (definition: any) => { made = definition; return { title: made.title, icon: made.icon ?? null, data: made.data ?? {}, local: made.local ?? {}, actions: Object.keys(made.actions ?? {}), tile: typeof made.tile === "function" }; },
+		load: (definition: any) => { made = definition; return { title: made.title, icon: made.icon ?? null, data: made.data ?? {}, local: made.local ?? {}, actions: Object.keys(made.actions ?? {}), tile: typeof made.tile === "function", sources: made.sources, commands: made.commands, receives: Object.keys(made.receive ?? {}) }; },
 		view: (given: any) => made.view(freeze(copy(state(given)))),
 		tile: (given: any) => (made.tile === undefined ? null : made.tile(freeze(copy(state(given))))),
 		/** `seed`: another each time. Gives what changes in the data, what is only this phone's, and what an agent is asked. */
 		act: (name: string, args: any[], given: any, seed: string) => {
 			const action = Object.hasOwn(made.actions ?? {}, name) ? made.actions[name] : undefined;
 			if (action === undefined) throw new Error(`there is no action "${name}"`);
-			const now = state(given), ops: any[] = [];
-			doing = { asks: [], seed };
+			doing = { asks: [], calls: [], seed };
 			try {
-				const lists = Object.fromEntries(Object.keys(made.data?.lists ?? {}).map((list) => [list, rowsOf(list, now.lists[list] ?? [], ops)])), values = copy(now.values);
-				action({
-					lists: Object.fromEntries(Object.entries(lists).map(([list, { now: _, ...hands }]) => [list, hands])),
-					values: new Proxy(values, { set: (to, key, value) => { to[key] = value; ops.push({ op: "value", name: key, value: copy(value) }); return true; } }),
-					local: now.local,
-					now: now.now,
-				}, ...args);
+				const done = changing(given, (hands) => void action(hands, ...args));
 				// How all of it is then, to show at once.
-				return copy({ ops, local: now.local, asks: doing.asks, lists: Object.fromEntries(Object.entries(lists).map(([list, { now }]) => [list, now])), values });
+				return copy({ ...done, asks: doing.asks, calls: doing.calls });
 			} finally {
 				doing = undefined;
 			}
+		},
+		/** What an answer of one of its `sources` means for the data. `at`: when it came. */
+		receive: (name: string, args: any[], given: any, seed: string) => {
+			const receive = Object.hasOwn(made.receive ?? {}, name) ? made.receive[name] : undefined;
+			if (receive === undefined) throw new Error(`there is no receive for "${name}"`);
+			doing = { seed };
+			try { return copy(changing(given, (hands) => void receive(hands, ...args))); } finally { doing = undefined; }
 		},
 	};
 }
