@@ -123,7 +123,9 @@ E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花�
 
 `plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/` 的是 `plugin.json` 和 `contract.ts`。
+**每次推送都要升版本号。** Pi Roam 按提交判断有没有更新，App 里的「运行版本」只显示 `companion` 的。所以不管改了哪个插件，哪怕只改说明，`companion` 的版本都要一起升，它就是整套插件的版本；改到的插件自己的也要升。没升时 `test/version.test.ts` 会报错。
+
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/` 和 `plugins/tunnel/` 的是 `plugin.json` 和 `contract.ts`。
 
 ## 许可证
 
