@@ -26,7 +26,24 @@ const BOUND = { tap: opt(Tap), set: opt(Name) };
 
 /** All a mini app is built of. The app draws each with the system's own; how it looks by day and night is the app's alone. */
 export const COMPONENTS: Readonly<Record<string, any>> = {
-	App: part("App", { children: Children }),
+	/** `look`: what all of it stands on, in what letters, and the one colour of what is pressed. "night" and "film" are dark by day, too. */
+	App: part("App", { look: opt(obj({ ground: opt(oneOf("plain", "paper", "mist", "dawn", "meadow", "night", "film")), letters: opt(oneOf("plain", "serif", "round")), accent: opt(oneOf("blue", "teal", "green", "gold", "orange", "red", "pink", "violet")) })), children: Children }),
+	/** A large picture, or a coloured ground, with words on it. First in the App it goes up to the edges. `over`: small, above the title. */
+	Cover: part("Cover", { picture: opt(nullable(Name)), about: opt(Short), over: opt(nullable(Short)), title: opt(nullable(Short)), note: opt(nullable(Short)), high: opt(oneOf("short", "medium", "tall")), at: opt(oneOf("top", "center", "foot")), children: Children }),
+	/** What belongs together, on a ground of its own. */
+	Panel: part("Panel", { fill: opt(oneOf("soft", "tint", "outline")), children: Children }),
+	/** Pictures with a few words each: in two columns as high as they are, in a row to swipe, or one under the other. */
+	Photos: part("Photos", { style: opt(oneOf("columns", "row", "large")), children: Children }),
+	Photo: part("Photo", { key: Id, picture: opt(nullable(Name)), title: opt(nullable(Short)), note: opt(nullable(Short)), text: opt(nullable(Words)), tap: opt(Tap) }),
+	/** One after the other in time. `at`: when it really is; the phone then shows by its own clock what is over and what is on. */
+	Timeline: part("Timeline", { empty: opt(Short), children: Children }),
+	Moment: part("Moment", { key: Id, time: str({ min: 1, max: 24 }), title: Short, note: opt(nullable(Short)), text: opt(nullable(Words)), icon: opt(Symbol), picture: opt(nullable(Name)), at: opt(nullable(Moment)), done: opt(bool()), tap: opt(Tap) }),
+	/** Counts by the phone's clock. `after`: what it says once that is reached. */
+	Countdown: part("Countdown", { to: Moment, label: opt(Short), after: opt(Short), style: opt(oneOf("large", "tiles", "line")) }),
+	/** One beside the other, to swipe through. */
+	Pages: part("Pages", { children: Children }),
+	/** Real places on a map with streets. `route`: joined in their order. */
+	Places: part("Places", { places: arr(obj({ title: Short, lat: num({ min: -90, max: 90 }), lon: num({ min: -180, max: 180 }), icon: opt(Symbol) }), { min: 1, max: 30 }), route: opt(bool()), high: opt(oneOf("short", "medium", "tall")) }),
 	Stack: part("Stack", { across: opt(bool()), align: opt(oneOf("leading", "center", "trailing")), children: Children }),
 	Grid: part("Grid", { columns: int({ min: 1, max: 6 }), children: Children }),
 	Section: part("Section", { title: opt(Short), note: opt(Short), children: Children }),
@@ -73,7 +90,7 @@ export const COMPONENTS: Readonly<Record<string, any>> = {
 		style: opt(oneOf("even", "map", "compact")), name: Short, icon: opt(oneOf("plane", "train", "car", "ship", "parcel", "walk")), from: Place, to: Place, via: opt(arr(Point, { max: 60 })), starts: opt(nullable(Moment)), ends: opt(nullable(Moment)),
 		done: opt(nullable(num({ min: 0, max: 1 }))), seen: opt(nullable(Moment)), state: opt(nullable(str({ max: 20 }))), replay: opt(bool()), details: opt(arr(obj({ label: Short, value: Short }), { max: 6 })), note: opt(nullable(Short)),
 	}),
-	Text: part("Text", { text: Words, style: opt(oneOf("body", "title", "note", "display", "code")), tone: opt(Tone), align: opt(oneOf("leading", "center", "trailing")) }),
+	Text: part("Text", { text: Words, style: opt(oneOf("body", "title", "note", "display", "code", "huge", "heading", "lead", "quote")), tone: opt(Tone), align: opt(oneOf("leading", "center", "trailing")) }),
 	Icon: part("Icon", { name: Symbol, size: opt(oneOf("small", "medium", "large")), tone: opt(Tone), motion: Motion }),
 	Badge: part("Badge", { text: Short, tone: opt(Tone), motion: Motion }),
 	Stats: part("Stats", { items: arr(obj({ label: Short, value: Short, change: opt(Short), tone: opt(Tone) }), { min: 1, max: 4 }) }),
@@ -223,5 +240,5 @@ export type AppId = IdOf<typeof LiveApp>;
 export const AppId = str<AppId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "0.7.1";
+export const VERSION = "0.8.0";
 export const AboutApps = miniapps.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });

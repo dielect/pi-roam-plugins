@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.miniapps",
-	"version": "0.7.1",
+	"version": "0.8.0",
 	"title": "Mini apps",
 	"description": "Agents make native mini apps for the iPhone app: figures, charts and pictures to look at, and small tools that people use and keep.",
 	"icon": "monitoring",

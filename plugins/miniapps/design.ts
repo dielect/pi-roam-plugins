@@ -7,6 +7,8 @@ const WIDE = 320, GAP = 10;
 export const wide = (text: string, size: number): number => [...text].reduce((sum, letter) => sum + (letter.codePointAt(0)! > 0x2e7f ? size : size * 0.55), 0);
 const short = (text: string) => JSON.stringify(text.length > 24 ? `${text.slice(0, 24)}…` : text);
 
+/** These are whole pages, and also hold beside other things. */
+const AMONG = new Set(["Checklist", "Album", "Breath", "Console", "Track"]);
 type Part = { readonly component: string; readonly children?: readonly Part[]; readonly [field: string]: any };
 
 /** `bare`: with no data, when all it says is its author's own words and not what people wrote. */
@@ -42,8 +44,10 @@ export function flaws(app: Part, title: string, bare: boolean): string[] {
 				break;
 			case "Text":
 				if (part.style === "display" && wide(part.text, 46) * 0.45 > room) no(`${short(part.text)} is too long for style "display", which is for one number or word`);
+				if (part.style === "huge" && wide(part.text, 76) * 0.45 > room) no(`${short(part.text)} is too long for style "huge": a figure, or a word`);
+				if (part.style === "heading" && wide(part.text, 26) > room * 2.5) no(`${short(part.text)} is too long for style "heading"`);
 				if (part.style === "title" && wide(part.text, 18) > room * 2) no(`${short(part.text)} is too long for style "title"`);
-				if (bare && part.style !== "code" && [...part.text].length > 280) no(`the text ${short(part.text)} has ${[...part.text].length} letters: a mini app says what counts in a sentence or two, the rest belongs in your answer`);
+				if (bare && part.style !== "code" && [...part.text].length > 600) no(`the text ${short(part.text)} has ${[...part.text].length} letters: more than anybody reads at once: cut it, or part it by headings`);
 				break;
 			case "Notes":
 			case "Checklist":
@@ -55,7 +59,7 @@ export function flaws(app: Part, title: string, bare: boolean): string[] {
 			case "Breath":
 			case "Console":
 			case "Track":
-				if (own !== "App" || (app.children ?? []).length > 1) no(`${part.component} is a whole page: it stands alone, directly in the App`);
+				if (own !== "App" || ((app.children ?? []).length > 1 && !AMONG.has(part.component))) no(AMONG.has(part.component) ? `${part.component} stands directly in the App` : `${part.component} is a whole page: it stands alone, directly in the App. For something of your own take Cover, Photos, Timeline, Pages and the rest`);
 				if (part.component === "Slip" && (children.length < 1 || children.length > 5)) no("a Slip has one to five things to set");
 				if (part.component === "Console" && children.length > 4) no(`${children.length} faders: 4 at most`);
 				if (part.component === "Console" && wide(part.preset ?? "", 15) > 150) no(`the preset ${short(part.preset)} is too long for the display: up to 8 letters`);
@@ -81,6 +85,28 @@ export function flaws(app: Part, title: string, bare: boolean): string[] {
 			case "Note":
 				if (wide(part.title, 15) > 330) no(`the title ${short(part.title)} is too long for a note: up to about 16 letters, the rest in \`text\``);
 				break;
+			case "Cover":
+				if (own === "App" ? app.children?.[0] !== part : own !== "Pages") no("a Cover stands first in the App, or is one of the Pages");
+				if (wide(part.title ?? "", 34) > room * 2.6) no(`the title ${short(part.title)} is too long for a Cover: up to about 14 letters, the rest in \`note\``);
+				if (wide(part.note ?? "", 15) > room * 3) no(`${short(part.note)} is too long to stand on a Cover: a line or two`);
+				if (children.length > 3 || children.some((child) => !["Button", "Badge", "Countdown", "Stack", "Text"].includes(child.component))) no("on a Cover there is room for up to three of Button, Badge, Countdown, Text and Stack");
+				break;
+			case "Panel":
+				if (parents.includes("Panel")) no("a Panel within a Panel");
+				if (children.length === 0 && bare) no("a Panel with nothing in it when there is no data: leave it out then, or say what to do");
+				break;
+			case "Pages":
+				if (parents.includes("Pages")) no("Pages within Pages: a finger can only go one way");
+				break;
+			case "Photo":
+				if (wide(part.title ?? "", 15) > 330) no(`the title ${short(part.title)} is too long for a Photo: up to about 16 letters, the rest in \`text\``);
+				break;
+			case "Moment":
+				if (wide(part.time, 13) > 130) no(`the time ${short(part.time)} is too long: "18:30", "1 月 3 日"`);
+				break;
+			case "Countdown":
+				if (part.style !== "line" && parents.includes("Grid")) no("a Countdown takes the whole width, or has style \"line\"");
+				break;
 			case "Section":
 				if (parents.includes("Section")) no("a Section within a Section: one level of them is enough");
 				break;
@@ -104,7 +130,10 @@ export function flaws(app: Part, title: string, bare: boolean): string[] {
 	if (of("Button", ({ style }) => style === "prominent") > 1) no("more than one prominent button: only what is done most is prominent");
 	if (of("Text", ({ style }) => style === "display") > 2) no('more than two texts of style "display": only what counts most is that large');
 	if (all.filter(({ motion }) => motion !== undefined).length > 2) no("more than two things that keep moving: motion is for what is going on right now");
-	if ((app.children ?? []).length > 10) no(`${app.children!.length} things directly in the App: group what belongs together in Sections, or show less`);
+	if (all.filter(({ component }) => AMONG.has(component)).length > 1) no("more than one of Checklist, Album, Breath, Console and Track: each wants the person's whole attention");
+	if (of("Text", ({ style }) => style === "huge") > 1) no('more than one text of style "huge": one thing is the largest');
+	if (of("Photos", ({ style }) => style === undefined || style === "columns") > 1) no("more than one Photos in columns: one of them is a row, or large");
+	if ((app.children ?? []).length > 12) no(`${app.children!.length} things directly in the App: group what belongs together in Sections, or show less`);
 	const first = app.children?.[0];
 	if (first?.component === "Text" && first.text.trim() === title.trim()) no("the first line says the title again, which the phone shows above it");
 	return [...found].slice(0, 6);

@@ -88,7 +88,7 @@ function gives(self: any): void {
 		}),
 		defineTool({
 			name: "guide",
-			description: "How a mini app is written, with examples: with a layout, by its name, or from components. Read it before you make one, and all you need in one call: `{ about: [\"Console\", \"network\"] }`. Answers `{ guide }`.",
+			description: "How a mini app is designed and written: \"components\" for any of them, \"network\", or by its name something the phone draws whole. Read it before you make one, and all you need in one call: `{ about: [\"components\", \"network\"] }`. Answers `{ guide }`.",
 			parameters: obj({ about: union([About, arr(About, { min: 1, max: 4 })]) }),
 			structuredOutputSchema: obj({ guide: str() }),
 			replay: "safe",

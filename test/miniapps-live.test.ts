@@ -5,7 +5,7 @@ import { CodemodeSandbox } from "@earendil-works/pi-roam/v1/worker";
 import { checked, type Run } from "../plugins/miniapps/check.ts";
 import { applied, joined, Refusal } from "../plugins/miniapps/data.ts";
 import { flaws, wide } from "../plugins/miniapps/design.ts";
-import { GUIDES, guide, LAYOUTS } from "../plugins/miniapps/guides.ts";
+import { FRAGMENTS, GUIDES, guide, LAYOUTS } from "../plugins/miniapps/guides.ts";
 import { DESCRIPTION, INSTRUCTIONS, MAKING, NAMED } from "../plugins/miniapps/instructions.ts";
 
 const sample = (name: string) => readFileSync(new URL(`miniapps/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
@@ -23,10 +23,13 @@ test("what agents are shown as good passes", async () => {
 		assert.ok(text.includes(source));
 		assert.ok((await checked(source, {}, NONE, run, at, { pictures: new Set(pictures) })).definition.title);
 	}
-	for (const name of Object.keys(LAYOUTS)) assert.ok(GUIDES[name] !== undefined && MAKING.includes(`- ${name}: `), name);
+	for (const name of Object.keys(LAYOUTS)) assert.ok(GUIDES[name] !== undefined && GUIDES.components!.text.includes(`- ${name}: `), name);
+	// Named at all times they would be what everything is made into.
+	for (const name of Object.keys(LAYOUTS)) assert.ok(!MAKING.includes(name), name);
+	for (const [says, fragment] of FRAGMENTS) await checked(`export default { title: "一", data: { values: { ratio: { type: "number", start: 15 } } }, view: () => App([${fragment}]), actions: { sets: ({ values }, to) => { values.ratio = to; } } }`, {}, NONE, run, at, { pictures: new Set(["a", "b"]) }).catch((error) => assert.fail(`${says}: ${error.message}`));
 	// It goes with every request, whether a mini app is made or not: what it takes to write one is read when it is.
 	const always = [DESCRIPTION, MAKING, NAMED, INSTRUCTIONS].join("").length;
-	assert.ok(always < 3000, `${always} letters`);
+	assert.ok(always < 2400, `${always} letters`);
 });
 
 test("several guides at once say what goes for all of them once", () => {
@@ -55,6 +58,21 @@ test("a picture there is none of is said", async () => {
 	await checked(source, {}, NONE, run, at, { pictures: new Set(["lake"]) });
 });
 
+test("parts of a page stand together as its author likes, where a phone has room for that", async () => {
+	const app = (view: string) => `export default { title: "一", data: { values: { on: { type: "bool", start: false } } }, view: () => ${view}, actions: { ticks: ({ values }) => { values.on = !values.on; } } }`;
+	const right = (view: string) => checked(app(view), {}, NONE, run, at, { pictures: new Set(["a"]) }), wrong = (view: string, what: RegExp) => assert.rejects(right(view), refused(what));
+	await right(`App({ look: { ground: "night", letters: "serif", accent: "gold" }, children: [Cover({ picture: "a", title: "零点", children: [Countdown({ to: "2027-01-01T00:00+08:00" })] }), Timeline({ children: [Moment({ key: 1, time: "18:30", title: "出发", at: "2026-12-31T18:30+08:00", done: false, tap: ["ticks"] })] }), Photos({ children: [Photo({ key: 1, picture: "a", title: "江边" })] })] })`);
+	await right(`App([Track({ name: "一", from: { code: "HND" }, to: { code: "CTS" }, done: 0.5 }), Text({ text: "带伞" })])`);
+	await right(`App([Pages({ children: [Cover({ picture: "a", title: "一" }), Cover({ title: "二" })] })])`);
+	await wrong(`App([Text({ text: "一段" }), Cover({ title: "二" })])`, /stands first in the App/);
+	await wrong(`App([Journal({ name: "A", title: "b", children: [Chapter({ key: 1, title: "一", text: "二" })] }), Text({ text: "三" })])`, /whole page: it stands alone/);
+	await wrong(`App([Photo({ key: 1, picture: "a" })])`, /a Photos has Photos/);
+	await wrong(`App([Countdown({ to: "2027-01-01T00:00" })])`, /a time with where it is from/);
+	await wrong(`App([Timeline({ children: [Moment({ key: 1, time: "一", title: "二", tap: ["none"] })] })])`, /no action "none"/);
+	await wrong(`App({ look: { ground: "#123456" }, children: [] })`, /look/);
+	await wrong(`App([Panel({ children: [Panel({ children: [Text({ text: "一" })] })] })])`, /Panel within a Panel/);
+});
+
 test("what won't fit a phone, or shouts, is said", () => {
 	const part = (component: string, fields: object = {}, ...children: any[]) => ({ component, ...fields, ...(children.length === 0 ? {} : { children }) }) as any;
 	const says = (what: RegExp | undefined, ...children: any[]) => {
@@ -69,9 +87,9 @@ test("what won't fit a phone, or shouts, is said", () => {
 	says(/table of 5 columns/, part("Table", { columns: ["a", "b", "c", "d", "e"], rows: [] }));
 	says(/segment "正在进行中的事情"/, part("Segments", { value: "a", options: ["正在进行中的事情", "b", "c", "d", "e"], set: "x" }));
 	says(/Section within a Section/, part("Section", {}, part("Section")));
-	says(/300 letters/, part("Text", { text: "字".repeat(300) }));
+	says(/700 letters/, part("Text", { text: "字".repeat(700) }));
 	says(/no emoji/, part("Text", { text: "🎉 做完了" }));
-	says(/11 things directly/, ...Array.from({ length: 11 }, () => part("Divider")));
+	says(/13 things directly/, ...Array.from({ length: 13 }, () => part("Divider")));
 	says(/side by side/, part("Stack", { across: true }, ...["第一个按钮", "第二个按钮", "第三个按钮"].map((title) => button(title, { style: "glass", icon: "star" }))));
 	says(undefined, part("Stack", { across: true }, part("Text", { text: "很长的一行字会自己换行所以没有关系" }), part("Badge", { text: "推荐" })));
 	// What people wrote is theirs, however long.

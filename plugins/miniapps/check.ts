@@ -17,7 +17,7 @@ export const RUNTIME = runtimeText(Object.keys(COMPONENTS));
 const chosen = (part: any): unknown[] => (part.component === "Toggle" ? [!part.value] : ["Slider", "Stepper", "Amount"].includes(part.component) ? [part.max ?? part.value] : ["Segments", "Menu"].includes(part.component) ? [part.options[0]] : part.component === "DatePicker" ? [part.value] : []);
 
 /** What stands in them has a key each. */
-const KEYED = new Set(["List", "Notes", "Checklist", "Shelf", "Journal", "Story", "Album", "Console"]);
+const KEYED = new Set(["List", "Notes", "Checklist", "Shelf", "Journal", "Story", "Album", "Console", "Photos", "Timeline"]);
 
 /** What is wrong with what a mini app shows, and all there is to tap. `pictures`: those it has, where that is to be held against it. */
 export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?: ReadonlySet<string>): { problems: string[]; taps: Tapped[] } {
@@ -34,7 +34,7 @@ export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?
 		const wrong = checkValue(COMPONENTS[name], part);
 		if (wrong !== undefined) return void problems.push(`${where}${wrong}`);
 		for (const [field, one] of [["picture", part.picture], ["cover", part.cover], ...(part.pictures ?? []).map((one: string, at: number) => [`pictures/${at}`, one])]) if (typeof one === "string" && pictures?.has(one) === false) problems.push(`${where}/${field}: the mini app has no picture "${one}"; it has ${[...pictures].join(", ") || "none"}: give it in \`pictures\``);
-		for (const [one, holds] of [["Row", "List"], ["Note", "Notes"], ["Item", "Checklist"], ["Shelf", "Posters"], ["Poster", "Shelf"], ["Chapter", "Journal"], ["Scene", "Story"], ["Specimen", "Album"], ["Channel", "Console"]] as const) if ((name === one) !== (parent === holds)) problems.push(`${where}: a ${holds} has ${one}s, and nothing else has them`);
+		for (const [one, holds] of [["Row", "List"], ["Note", "Notes"], ["Item", "Checklist"], ["Shelf", "Posters"], ["Poster", "Shelf"], ["Chapter", "Journal"], ["Scene", "Story"], ["Specimen", "Album"], ["Channel", "Console"], ["Photo", "Photos"], ["Moment", "Timeline"]] as const) if ((name === one) !== (parent === holds)) problems.push(`${where}: a ${holds} has ${one}s, and nothing else has them`);
 		if ((parent === "Slip" && !["Amount", "Stepper", "Segments", "Menu", "Toggle"].includes(name)) || (name === "Amount" && parent !== "Slip")) problems.push(`${where}: a Slip has one to five of Amount, Stepper, Segments, Menu and Toggle, and nothing else has an Amount`);
 		if (part.set !== undefined && !Object.hasOwn(told.local, part.set)) problems.push(`${where}/set: "${part.set}" is not in \`local\``);
 		if (["Toggle", "Slider", "Stepper", "Segments", "Menu", "DatePicker", "Amount"].includes(name) && (part.tap === undefined) === (part.set === undefined)) problems.push(`${where}: give either \`tap\` or \`set\``);
@@ -62,6 +62,7 @@ export function seen(root: any, told: Pick<Told, "local" | "actions">, pictures?
 			if (sounds > 0 && part.power !== undefined) problems.push(`${where}/power: with \`sound\` its switch is the phone's own; leave \`power\` and \`on\` out`);
 			if (sounds > 0 && sounds < children.length) problems.push(`${where}: either every Channel has a \`sound\` or none`);
 		}
+		for (const [of, field] of [["Countdown", "to"], ["Moment", "at"]] as const) if (name === of && typeof part[field] === "string" && (Number.isNaN(Date.parse(part[field])) || !/(Z|[+-]\d\d:\d\d)$/.test(part[field]))) problems.push(`${where}/${field}: a time with where it is from, "2026-01-31T08:45+09:00"`);
 		if (name === "Track") {
 			const [starts, ends] = [part.starts, part.ends].map((one) => (typeof one === "string" ? Date.parse(one) : NaN)) as [number, number];
 			for (const field of ["starts", "ends", "seen"]) if (typeof part[field] === "string" && (Number.isNaN(Date.parse(part[field])) || !/(Z|[+-]\d\d:\d\d)$/.test(part[field]))) problems.push(`${where}/${field}: a time with where it is from, "2026-01-31T08:45+09:00"`);

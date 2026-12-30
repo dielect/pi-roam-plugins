@@ -1,52 +1,40 @@
 // How a mini app is written: what an agent reads once it is to make one, and only as much of it as that one needs. The scripts
 // in it are tried by the tests, as any mini app is.
 
-const LOOK = `export default {
-	title: "本周开销", icon: "yensign.circle",
-	view: () => App([
-		Stack({ children: [Text({ text: "¥1,284", style: "display" }), Text({ text: "比上周少 12%，日均 ¥183", style: "note", tone: "good" })] }),
-		Chart({ label: "每天（元）", kind: "bar", points: [["一", 96], ["二", 142], ["三", 88], ["四", 205], ["五", 310], ["六", 268], ["日", 175]].map(([x, y]) => ({ x, y })) }),
-		Section({ title: "花在哪里", children: [
-			List({ children: [["餐饮", "fork.knife", "¥612", "48%"], ["交通", "tram.fill", "¥231", "18%"], ["日用", "basket", "¥441", "34%"]].map(([title, icon, detail, note]) => Row({ key: title, title, icon, detail, note })) }),
-		] }),
-	]),
-}`;
-
-const USE = `export default {
-	title: "待办", icon: "checklist",
-	data: { lists: { todos: { name: "text", day: "date", done: "bool" } }, values: { goal: { type: "number", start: 5 } } },
-	local: { name: "" },
-	view: ({ lists, values, local }) => {
-		const open = lists.todos.filter((t) => !t.done), done = lists.todos.filter((t) => t.done);
-		const row = (t) => Row({ key: t.id, title: t.name, note: t.day, check: t.done, tap: ["toggle", t.id], remove: ["remove", t.id] });
+/** How a script hangs together, on something plain: what it looks like is not the point of it. */
+const SCRIPT = `export default {
+	title: "借出去的东西", icon: "arrow.left.arrow.right",
+	data: { lists: { lent: { what: "text", who: "text", since: "date", back: "bool" } }, values: { days: { type: "number", start: 30 } } },
+	local: { what: "" },
+	view: ({ lists, values, local, now }) => {
+		const out = lists.lent.filter((one) => !one.back), late = (one) => (Date.parse(now) - Date.parse(one.since)) / 86400000 > values.days;
 		return App([
-			Gauge({ value: done.length, max: values.goal, label: \`已完成 \${done.length} 项，目标 \${values.goal} 项\` }),
-			List({ empty: "都做完了，在下面添加新的", children: open.map(row) }),
-			Field({ value: local.name, hint: "添加待办", set: "name", submit: ["add"] }),
-			done.length > 0 && Section({ title: "已完成", children: [List({ children: done.map(row) })] }),
+			List({ empty: "都还回来了", children: out.map((one) => Row({ key: one.id, title: one.what, note: one.who, detail: one.since, tone: late(one) ? "warn" : "plain", check: false, tap: ["returns", one.id], remove: ["forgets", one.id] })) }),
+			Field({ value: local.what, hint: "借出了什么", set: "what", submit: ["lends"] }),
 		]);
 	},
-	tile: ({ lists }) => ({ value: \`还剩 \${lists.todos.filter((t) => !t.done).length} 项\` }),
+	tile: ({ lists }) => ({ value: \`\${lists.lent.filter((one) => !one.back).length} 件在外面\` }),
 	actions: {
-		toggle: ({ lists }, id) => { const t = lists.todos.get(id); t.done = !t.done; },
-		add: ({ lists, local, now }) => { if (local.name.trim() === "") return; lists.todos.add({ name: local.name.trim(), day: now.slice(0, 10), done: false }); local.name = ""; },
-		remove: ({ lists }, id) => lists.todos.delete(id),
+		returns: ({ lists }, id) => { lists.lent.get(id).back = true; },
+		lends: ({ lists, local, now }) => { if (local.what.trim() === "") return; lists.lent.add({ what: local.what.trim(), who: null, since: now.slice(0, 10), back: false }); local.what = ""; },
+		forgets: ({ lists }, id) => lists.lent.delete(id),
 	},
 }`;
 
-const PICTURES = `export default {
-	title: "周末去哪儿", icon: "map",
-	view: () => App([
-		Image({ picture: "lake", about: "湖边的步道", shape: "wide" }),
-		Stack({ across: true, children: [Text({ text: "东湖绿道", style: "title" }), Badge({ text: "推荐", tone: "good" })] }),
-		Text({ text: "地铁 40 分钟，全程平路，下午四点以后光线最好。" }),
-		Divider(),
-		List({ children: [
-			Row({ key: "hill", title: "北山", note: "爬升 300 米，约 3 小时", detail: "22 km", picture: "hill" }),
-			Row({ key: "town", title: "老城", note: "适合下雨天", detail: "8 km", picture: "town" }),
-		] }),
-	]),
-}`;
+/** Single parts, each about something else, so that nobody takes them for a page. What stands before a line says what it is good for. */
+export const FRAGMENTS: readonly (readonly [says: string, source: string])[] = [
+	["One figure and what to make of it", 'Stack({ children: [Text({ text: "6.4 km", style: "huge" }), Text({ text: "比上周同一条路快 2 分钟", style: "note", tone: "good" })] })'],
+	["A picture that says most of it by itself, and words that keep out of its way", 'Cover({ picture: "a", over: "第 12 期", title: "潮间带", note: "退潮后的两小时", high: "tall", at: "foot" })'],
+	["What is looked at rather than read", 'Photos({ style: "row", children: [Photo({ key: "a", picture: "a", title: "釉下青", note: "1280℃" }), Photo({ key: "b", picture: "b", title: "铁锈斑", note: "还原焰" })] })'],
+	["What depends on the hour: the phone marks by itself where one is", 'Timeline({ children: [Moment({ key: "a", time: "08:30", title: "和面", note: "水温 28℃", at: "2026-03-01T08:30+08:00" }), Moment({ key: "b", time: "11:00", title: "整形", text: "表面绷紧就停手。", at: "2026-03-01T11:00+08:00" })] })'],
+	["When only how long it still is counts", 'Countdown({ to: "2026-09-01T09:00+08:00", label: "离交稿还有", after: "时间到，发出去吧", style: "tiles" })'],
+	["What is told apart by where it is", 'Places({ places: [{ title: "北门", lat: 31.2304, lon: 121.4737 }, { title: "观鸟台", lat: 31.2356, lon: 121.4802, icon: "bird" }], route: true })'],
+	["Something that stands out from the rest, once", 'Panel({ fill: "tint", children: [Text({ text: "先关总阀", style: "title" }), Text({ text: "在水槽下面，顺时针拧到底。" })] })'],
+	["Unlike things of the same rank, one at a time", 'Pages({ children: [Panel({ children: [Text({ text: "正手", style: "heading" }), Text({ text: "拍面稍微朝下，向前上方挥。" })] }), Panel({ children: [Text({ text: "反手", style: "heading" }), Text({ text: "肘抬起来，用小臂带。" })] })] })'],
+	["To be read: letters do it, not boxes", 'Stack({ children: [Text({ text: "雾从江面上来", style: "heading" }), Text({ text: "早班渡轮还没有开，码头上只有卖豆浆的灯亮着。", style: "lead" }), Text({ text: "“等雾散了再走，不差这一会儿。”", style: "quote" })] })'],
+	["A few figures of one kind, and how they went", 'Section({ title: "睡眠", children: [Stats({ items: [{ label: "平均", value: "7.2 小时", change: "+0.4", tone: "good" }, { label: "入睡", value: "23:48" }] }), Chart({ label: "每晚（小时）", kind: "bar", points: [["一", 6.8], ["二", 7.1], ["三", 7.7]].map(([x, y]) => ({ x, y })) })] })'],
+	["Something to set, and what follows from it at once", 'Panel({ children: [Slider({ title: "水粉比", value: 15, min: 12, max: 18, step: 0.5, tap: ["sets"] }), Text({ text: "20 克粉，300 克水", style: "title" })] })'],
+];
 
 const NOTES = `export default {
 	title: "京都散步", icon: "camera",
@@ -190,16 +178,16 @@ const NETWORK = `export default {
 
 /** The layouts, each a component that has the App to itself, and when to take it. */
 export const LAYOUTS: Readonly<Record<string, string>> = {
-	Notes: "图文笔记: places, outfits, recipes, finds, each with a good picture and a few sentences; two columns, each opens.",
-	Checklist: "逐项勾选: things to tick off, or to pack into a drawn bag: packing, shopping, chores.",
-	Posters: "图片墙: many films, games, books or dishes to choose from by theme, as posters on dark ground.",
-	Journal: "杂志长文: a long text to sit down with, set as a printed magazine: an essay, a travel piece, a weekly. Only when something to read is what the person wants, not for an answer.",
-	Story: "故事翻页: full-screen pictures turned one by one, each with a line: a trip day by day, a year in review.",
-	Album: "收藏图鉴: cards to turn over and collect, a picture in front, what is to know behind: plants, coffee beans, words to learn.",
-	Breath: "单一主角: one exercise by the clock, as a ribbon of light: breathing, a pause, concentrating.",
-	Console: "控制台: a machine with a dial and up to four faders: plays rain, wind, waves, fire by itself, or sets real volume, light, a fan.",
-	Track: "实时追踪: something on its way on a map, and the time left: a flight, a train, a delivery.",
-	Slip: "即时计算: one large result from a few values typed on a keypad: splitting a bill, a tip, a conversion.",
+	Breath: "呼吸: one exercise that goes by the clock, as a moving ribbon of light. Also a pause, or a timer to concentrate.",
+	Console: "控制台: a machine with a dial and up to four faders, which plays rain, wind, waves and fire by itself, or sets real volume, light, a fan.",
+	Track: "实时追踪: a flight, a train, a delivery that is under way, on a map, with the time that is left.",
+	Slip: "即时计算: one result from a few values typed on a keypad, on a paper slip: a bill to split, a tip, a conversion.",
+	Checklist: "行囊: things to pack, dragged into a bag that is drawn, or ticked off several at a stroke.",
+	Album: "收藏图鉴: a deck of cards to turn over and collect, a picture in front, what is to know behind.",
+	Notes: "图文笔记: a wall of picture notes in the way of 小红书, each of which opens on a page of its own.",
+	Posters: "图片墙: rows of film posters on black, in the way of a streaming service, each of which opens.",
+	Journal: "杂志长文: one long text set as a printed magazine, with a masthead, contents and a bookmark.",
+	Story: "故事翻页: pictures over the whole screen, turned one by one, in the way of stories.",
 };
 
 type Guide = { readonly text: string; readonly examples: readonly { readonly source: string; readonly pictures: readonly string[] }[] };
@@ -211,40 +199,55 @@ const BASICS = [
 	"`data` is kept on the server and shared with you: `lists` of rows (each gets an `id`), and single `values`. Types: text, number, bool, date (\"2026-01-31\", or with \"T09:00\"); any may be null. `local` is this phone's alone and not kept: what is being typed, what is unfolded. In `view` everything is read only and lists are plain arrays; in actions a list has get(id), add(fields), delete(id), move(id, beforeId), all(). `now`, beside `lists`, `values` and `local`, is the time as text, \"2026-01-31T09:00:00+08:00\". There is no timer and no import. What it reads from the web by itself, or switches in the home, is in the guide \"network\"; it can't fetch in any other way.",
 	"`ask(text, data?)` in an action has you do something: the person confirms it, and it comes to you as their message. For what takes judgement, commands or files; what is only data, change right there.",
 	"Pictures are files of the session, a PNG, JPEG, WebP or GIF: `pictures: { id: path }` in make, edit, rewrite or change puts them into the mini app, `id: null` takes one out. The mini app has its own copy, so the file may go. A component names one by its id, and a row's own field may hold it. One from the web you download into a file first. What is written in a picture is too small to read: say it in words.",
-	"A mini app is tried before it is kept: empty, with data, with every control tapped, and for what won't fit a phone. What is wrong comes back in words, and nothing is kept: correct it and call again. Put the first data in `ops` of make, not in the script: `[{ op: \"add\", list: \"todos\", id: \"milk\", fields: { name: \"牛奶\", done: false } }, { op: \"value\", name: \"goal\", value: 8 }]`. Then look at it once, in a step of its own, with `tools.shanhai__miniapps__miniapp__look({ app })` in code mode: if the person has the iPhone app open you get a picture of how it looks there. Improve what is crowded, cut off or out of balance, once or twice, not more. What changes a mini app is in code mode, too, in the namespace `shanhai__miniapps__miniapp`: `edit` (exact replacements; its data stays, and a field keeps its type), `rewrite`, `change` (data and pictures: do that, too, when the person tells you something the mini app should have).",
+	"A mini app is tried before it is kept: empty, with data, with every control tapped, and for what won't fit a phone. What is wrong comes back in words, and nothing is kept: correct it and call again. Put the first data in `ops` of make, not in the script: `[{ op: \"add\", list: \"lent\", id: \"drill\", fields: { what: \"电钻\", back: false } }, { op: \"value\", name: \"days\", value: 14 }]`. Then look at it once, in a step of its own, with `tools.shanhai__miniapps__miniapp__look({ app })` in code mode: if the person has the iPhone app open you get a picture of how it looks there. Improve what is crowded, cut off or out of balance, once or twice, not more. What changes a mini app is in code mode, too, in the namespace `shanhai__miniapps__miniapp`: `edit` (exact replacements; its data stays, and a field keeps its type), `rewrite`, `change` (data and pictures: do that, too, when the person tells you something the mini app should have).",
+].join("\n\n");
+
+/** What comes before any component: a page follows from what it is for. */
+const THINKING = [
+	"**Design it, don't fill something in.** No two people want the same page, and there is no standard one to start from. Before you write, answer for yourself:",
+	points(
+		"When will the person open it, and in what state: once now, every morning half asleep, standing in a shop, on the evening itself?",
+		"What do they want to know or do in the first second? That is the largest thing, or the only one. What comes second? Everything else is small, further down, or left out.",
+		"What is its material? Good pictures want room, times want a line, places want a map, figures want size, words want calm letters. What has none of these doesn't get any for decoration.",
+		"What will they touch? What is done most is where the thumb is, and what is only read has no buttons.",
+	),
+	"The order, the parts and the mood follow from these. The same matter, three ways, for somebody who learns to swim: to do today's lesson, one exercise at a time in large letters, with a tick; to keep going, one figure, the last weeks as bars, nothing to press; to understand the stroke, three pictures to swipe through with a sentence each. None of them is right for the others.",
+	"When it stands, look at it and ask: with another title and other pictures, would this page do just as well for something unlike it? Then it isn't designed yet: go back to what is peculiar to this one, and change its order or its parts, not its colours. But don't be different for its own sake: a plain list is right for what is a plain list.",
 ].join("\n\n");
 
 const COMPONENTS = [
-	`To look at:\n${js(LOOK)}`,
-	`To use (\`icon\` is an SF Symbol; \`tile\` is its line among the mini apps the person keeps):\n${js(USE)}`,
-	`With pictures, made with \`pictures: { lake: "out/lake.jpg", hill: "out/hill.jpg", town: "out/town.jpg" }\`:\n${js(PICTURES)}`,
+	THINKING,
+	`How a script hangs together (its data, what is typed, actions; \`icon\` is an SF Symbol, \`tile\` its line among the mini apps the person keeps). Take the form of the code from it, not the page:\n${js(SCRIPT)}`,
+	`Single parts, to see how they are written. They belong to different things and make no page together:\n\`\`\`js\n${FRAGMENTS.map(([says, source]) => `// ${says}\n${source}`).join("\n")}\n\`\`\``,
 	[
-		"Components are called with one object of fields; `[…]` alone means children. What is false or null among children is left out.",
-		"- App([…]) is the outermost. Stack({ across?, align?, children }), Grid({ columns: 1-6, children }), Section({ title?, note?, children }), Bar([…]) stays at the foot, Divider()",
-		'- Text({ text, style?: "body"|"title"|"note"|"display"|"code", tone?, align? }), Image({ picture, about?, shape?: "own"|"wide"|"square"|"round" }), Icon({ name, size?: "small"|"medium"|"large", tone?, motion? }), Badge({ text, tone?, motion? }), Stats({ items: [{ label, value, change?, tone? }] }) (1-4), Chart({ label?, kind?: "line"|"bar", points: [{ x, y }], limit? }), Table({ columns, rows }), Gauge({ value, min?, max?, label? }), Progress({ value?: 0-1, label? })',
+		"All there is. Components are called with one object of fields; `[…]` alone means children. What is false or null among children is left out.",
+		'- App([…]) is the outermost, or App({ look: { ground?, letters?, accent? }, children: […] }): `ground` "plain" (the conversation\'s own), "paper", "mist" cool, "dawn" warm, "meadow" green, "night" a starry sky and "film" black, both dark by day, too; `letters` "plain", "serif" for what is told, "round" for what is played or counted; `accent`, the one colour of what is pressed or marked: "blue", "teal", "green", "gold", "orange", "red", "pink", "violet". A look is for what has a mood. A tool has none: leave it out.',
+		"- Stack({ across?, align?, children }), Grid({ columns: 1-6, children }), Section({ title?, note?, children }), Panel({ fill?: \"soft\"|\"tint\"|\"outline\", children }), Pages({ children }), swiped sideways, Bar([…]) stays at the foot, Divider()",
+		'- Cover({ picture?, about?, over?, title?, note?, high?: "short"|"medium"|"tall", at?: "top"|"center"|"foot", children? }): first in the App it goes up to the edges of the screen, and its title is the page\'s. `at` is where its picture is calm. On it up to three of Button, Badge, Countdown, Text, Stack. Without a picture it is a coloured ground.',
+		'- Text({ text, style?: "huge"|"display"|"heading"|"title"|"lead"|"body"|"quote"|"note"|"code", tone?, align? }), "huge" for one figure or word, Image({ picture, about?, shape?: "own"|"wide"|"square"|"round" }), Icon({ name, size?: "small"|"medium"|"large", tone?, motion? }), Badge({ text, tone?, motion? })',
+		'- Photos({ style?: "columns"|"row"|"large", children: Photos }), Photo({ key, picture?, title?, note?, text?, tap? }): without `tap` it is looked at closely. Timeline({ empty?, children: Moments }), Moment({ key, time, title, note?, text?, icon?, picture?, at?, done?, tap? }): `time` is what stands there, `at` when that really is, with its time zone. Countdown({ to, label?, after?, style?: "large"|"tiles"|"line" }). Places({ places: [{ title, lat, lon, icon? }], route?, high? }): a map with streets; in mainland China with the coordinates Chinese maps give. Look them up, never guess.',
+		'- Stats({ items: [{ label, value, change?, tone? }] }) (1-4), Chart({ label?, kind?: "line"|"bar", points: [{ x, y }], limit? }), Table({ columns, rows }), Gauge({ value, min?, max?, label? }), Progress({ value?: 0-1, label? })',
 		'- Button({ title, icon?, style?: "plain"|"glass"|"prominent", tone?: "bad", on?, disabled?, tap })',
 		"- Toggle({ title, note?, icon?, value }), Slider({ title?, value, min, max, step?, unit? }), Stepper({ title, value, min?, max?, step?, unit? }), Segments({ value, options: 2-5 }), Menu({ title, value?, options }), DatePicker({ title, value, time? }): each with `tap: [action, …args]`, whose action gets the new value last, or `set: \"name\"`, which puts it into `local`",
 		'- Field({ value, set, hint?, title?, kind?: "text"|"number"|"long", submit? }): what is typed goes into `local`, as text',
 		"- List({ empty?, move?: action, children: Rows }), Row({ key, title, note?, detail?, icon?, picture?, tone?, check?, tap?, remove? }); `move`'s action gets (id, beforeId)",
-		'tone: "plain", "good", "warn", "bad", "quiet". motion: "pulse", "bounce", "spin", "breathe", which goes on for as long as it is said. Whatever comes, goes or changes is animated by itself. Colours, sizes and spacing are the phone\'s.',
+		'tone: "plain", "good", "warn", "bad", "quiet". motion: "pulse", "bounce", "spin", "breathe", which goes on for as long as it is said. Whatever comes, goes or changes is animated by itself. Sizes, spacing and how it looks by day and by night are the phone\'s.',
 	].join("\n"),
+	`Some things are drawn whole by the phone. Read the guide of one before you use it, and use it only where the person asks for just that, or what they want is exactly that and not merely near it:\n${points(...Object.entries(LAYOUTS).map(([name, what]) => `${name}: ${what}`))}\nChecklist, Album, Breath, Console and Track may also stand among other parts, one of them; the others fill the page alone. For photographs, films, an essay or a journey the parts above usually make a page that fits better.`,
 	[
-		"How a good one looks:",
-		"- One thing it is for. What the person looks for first is at the top and the largest: a figure (Stats, or one Text of style \"display\"), the picture, or what they press. The conversation shows about one screen of it.",
-		"- One page, read from top to bottom, without tabs: what matters less stands further down, in a Section of its own, or is left out. Neither Segments nor a row of Buttons leads to other pages. Segments only show the same thing in another way (week or month, open or all), at most one of them, right above what it changes. Two unlike jobs are two mini apps.",
-		"- Three levels are enough: what counts, what belongs to it, and notes. Put what belongs together into a Section with a short title; a Divider only between unlike things. No Section around everything, none within another.",
-		"- Few kinds of things: figures, one chart, one list do more than a bit of everything. The same kind of thing looks the same everywhere: many things are a List, not a Stack of Texts; numbers to compare are a Chart or a Table, not sentences.",
-		"- Leave room. A Grid is for keys, small pictures and choices of a word or two; whatever has a sentence in it takes the full width.",
-		"- Short words: a label is one or two, a number has its unit (\"1.24 s\"), a chart's unit is in its label. No emoji, no title in `view` (the phone shows it).",
-		"- Tone says something: good, bad, late. Most is plain. At most one prominent button, for what is done most; glass is for keys and one or two more things to do, and what is done to a single row is that row's `tap`. `bad` for what can't be undone. An icon in every row, or in none.",
-		"- Say what is there when nothing is: `empty` in words that tell what to do.",
-		"Compute in `view` rather than keep what follows from other data.",
+		"What holds for any of them:",
+		"- One page, read from top to bottom, without tabs. Neither Segments nor a row of Buttons leads to other pages; Segments only show the same thing in another way. Two unlike jobs are two mini apps. The conversation shows about one screen of it: what counts is in there.",
+		"- Contrast makes a page: one thing large and the rest quiet, one place full and room around it. Everything at the same size, each in a box of its own, is what nobody designed. Few kinds of parts do more than a bit of each, and most things need no Panel.",
+		"- The same kind of thing looks the same everywhere: many things are a List, not a Stack of Texts; numbers to compare are a Chart or a Table, not sentences. No Section within another. A Grid is for keys, small pictures and choices of a word or two.",
+		"- Short words: a label is one or two, a number has its unit (\"1.24 s\"), a chart's unit is in its label. No emoji. The title stands above the page already: only a Cover may say it.",
+		"- Tone says something: good, bad, late. Most is plain. At most one prominent button. `bad` for what can't be undone. An icon in every row, or in none.",
+		"- Say what is there when nothing is: `empty` in words that tell what to do. Compute in `view` rather than keep what follows from other data.",
 	].join("\n"),
-	"The person watches it being drawn: write `title` and `icon` first, `view` before `tile` and `actions`, and in `view` what stands on top first. What is told in one piece (a List of rows from data, a Chart) comes once it is whole.",
+	"The person watches it being drawn: write `title` and `icon` first, `view` before `tile` and `actions`, `look` before `children`, and in `view` what stands on top first. What is told in one piece (a List of rows from data, a Chart) comes once it is whole.",
 ].join("\n\n");
 
 /** `lines`: what there is to know of its component. */
-const layout = (source: string, pictures: readonly string[], ...lines: string[]): Guide => ({ text: [js(source), points(...lines)].join("\n\n"), examples: [{ source, pictures }] });
+const layout = (source: string, pictures: readonly string[], ...lines: string[]): Guide => ({ text: ["The example shows how it is written. What stands in it, how much of it there is and in what order follow from what yours is about.", js(source), points(...lines)].join("\n\n"), examples: [{ source, pictures }] });
 
 const NET: Guide = { text: [
 	"A mini app reads from the web, and switches real things, through this server, once the person allowed each address in the app. You can't allow it, and you never see a secret. This goes with any layout, or with components: read about that, too.",
@@ -266,7 +269,7 @@ const NET: Guide = { text: [
 
 /** By what they are about: a layout, or all that is put together. What goes for any of them is not in it. */
 export const GUIDES: Readonly<Record<string, Guide>> = {
-	components: { text: COMPONENTS, examples: [{ source: LOOK, pictures: [] }, { source: USE, pictures: [] }, { source: PICTURES, pictures: ["lake", "hill", "town"] }] },
+	components: { text: COMPONENTS, examples: [{ source: SCRIPT, pictures: [] }] },
 	Notes: layout(NOTES, ["yasaka", "alley", "matcha"],
 		"`Notes({ style?, like?, liked?, empty?, children })` stands alone in the App: the phone draws the title, the columns, the page of each note and the way to those liked. Add nothing for that.",
 		'`style`: "stroll" lets the pictures be as high as they are, "compact" is closer together, for food and things, "airy" leaves more room, for few and tall ones.',
