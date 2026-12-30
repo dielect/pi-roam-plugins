@@ -1,11 +1,14 @@
 // The image model: what goes to a server, by itself, and in a real Pi Roam, by its own image tool.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { agentTool, BACKGROUND_CONTEXT as context, ThingsList, until, uuidv7, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -14,6 +17,7 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, owner, person, TEST_MODEL_PROVIDER, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { About, Choice, ImageModel, VERSION } from "../plugins/images/contract.ts";
+import { LIGHT } from "../plugins/images/lighter.ts";
 import { generateImages, sizeOf } from "../plugins/images/openai.ts";
 import manifest from "../plugins/images/plugin.json" with { type: "json" };
 
@@ -138,5 +142,60 @@ test("Pi Roam's own tool paints with it, once it is chosen, and no more after", 
 		await server.close(context);
 		paper.close();
 		other.close();
+	}
+});
+
+/** Noise, which no PNG makes smaller: as heavy as a picture of its size can be. */
+function noise(wide: number, high: number): Buffer {
+	const part = (name: string, data: Buffer) => {
+		const named = Buffer.concat([Buffer.from(name), data]), size = Buffer.alloc(4), sum = Buffer.alloc(4);
+		size.writeUInt32BE(data.length);
+		sum.writeUInt32BE(crc32(named));
+		return Buffer.concat([size, named, sum]);
+	};
+	const head = Buffer.alloc(13);
+	head.writeUInt32BE(wide, 0);
+	head.writeUInt32BE(high, 4);
+	head.set([8, 2], 8);
+	const rows = Buffer.concat(Array.from({ length: high }, () => Buffer.concat([Buffer.from([0]), randomBytes(wide * 3)])));
+	return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), part("IHDR", head), part("IDAT", deflateSync(rows, { level: 1 })), part("IEND", Buffer.alloc(0))]);
+}
+
+test("a heavy picture that an agent looks at is light in the conversation, and whole on its disk", { timeout: 90_000 }, async () => {
+	const folder = mkdtempSync(join(tmpdir(), "roam-images-")), heavy = join(folder, "heavy.png"), medium = join(folder, "medium.png"), small = join(folder, "small.png"), painted = noise(1100, 900);
+	assert.ok(painted.length > 2_500_000);
+	writeFileSync(heavy, painted);
+	// A script of Pi Roam's can't hold much more of a picture than this.
+	writeFileSync(medium, noise(700, 600));
+	writeFileSync(small, noise(200, 100));
+	const looks = (path: string) => callAnswer("read", { path }), shows = callAnswer("codemode", { code: `image(await tools.read({ path: ${JSON.stringify(medium)} }))` });
+	const server: any = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
+	try {
+		const me = await owner(server, context), pi: any = await server.host.root(async (ctx: any) => (await ctx.get(Things, {})).pi({}, ctx), context);
+		const provider = await testModelProvider(server, { workspace: pi, by: me, script: [looks(heavy), "one", looks(small), "two", shows, "three"] }, context);
+		await (await server.client(me, context)).root(async (ctx: any) => {
+			const make = async (workspace: string, kind: string, name: string, input: object) => (await (withTicks(await ctx.get(Workspace, { workspace } as never), "make" as never) as any).makeWorkspace({ kind, name, input }, ctx)).workspace;
+			const machine = ((await until((await ctx.get(ThingsList, { workspace: pi, kind: ThisDevice.name, from: "" })).list, () => true, ctx)) as any).rows[0].thing;
+			const session = await make(await make(pi, Project.name, "项目", { machine, folder }), SessionWorkspace.name, "会话", { model: { provider, model: ids.model("faux-1"), thinking: "off" } });
+			const talk: any = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN } as never), read = withTicks(talk, "read" as never) as any;
+			/** The picture that the model got last, and its bytes. */
+			const seen = async (answer: string) => {
+				await (withTicks(talk, "send" as never) as any).submit({ parts: ["go"], whenBusy: "steer", requestId: uuidv7() }, ctx);
+				const now: any = await until(read.view, (value: any) => JSON.stringify((value?.entries ?? []).filter(({ kind }: any) => kind === "pi.assistant").at(-1) ?? "").includes(`"${answer}"`), ctx);
+				const result = now.entries.filter(({ kind }: any) => kind === "pi.tool-result").at(-1), picture = result.model[0].content.find(({ type }: any) => type === "image");
+				assert.ok(picture, JSON.stringify(result.model[0].content));
+				const bytes: Uint8Array = await read.image(picture.ref, ctx);
+				return { type: picture.mimeType, size: [picture.width, picture.height], weighs: Math.ceil(bytes.length / 3) * 4 };
+			};
+			for (const [answer, type, size] of [["one", "image/jpeg", [1100, 900]], ["two", "image/png", [200, 100]], ["three", "image/jpeg", [700, 600]]] as const) {
+				const got = await seen(answer);
+				assert.deepEqual([got.type, got.size], [type, size], answer);
+				assert.ok(got.weighs <= LIGHT, `${answer}: ${got.weighs}`);
+			}
+		}, context);
+		assert.ok(readFileSync(heavy).equals(painted), "the file is left alone");
+	} finally {
+		await server.close(context);
+		rmSync(folder, { recursive: true, force: true });
 	}
 });

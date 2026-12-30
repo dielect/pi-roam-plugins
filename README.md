@@ -8,7 +8,7 @@
 | [`plugins/whiteboard`](plugins/whiteboard) | 白板：agent 用图形、箭头、文字和手绘笔迹画图，手机上原生显示。和 Pi Roam 自带的画板是两样东西 |
 | [`plugins/miniapps`](plugins/miniapps) | 小应用（mini app），由 App 用原生界面显示：拿来看的指标、图表、表格和图片，拿来用的计算器、待办，可以一直留着 |
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
-| [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型 |
+| [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型；agent 看大图时先变轻，免得报 413 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
 
@@ -80,6 +80,7 @@ Pi Roam 自带生图工具 `generate-images`，但内置的供应商里只有 Op
 
 - 只能选一个，在 App 的“设置 › 生图模型”里选，只有 Pi Roam 的所有者能选。没选时，什么都不会多出来。
 - 服务器要有 OpenAI 的图片接口：`/images/generations`，带参考图时是 `/images/edits`。用聊天接口出图的模型还不行。
+- agent 画完常会把图读回来检查，读过的图以后每次请求都带着。Pi Roam 只管单张不超过 4.5 MB，不管一共多少，两张 2K 的 PNG 就可能超过有的供应商一次能收的大小，报 413。装了这个插件，编码后超过 1 MB 的图进对话前先转成 JPEG，一般尺寸不变；硬盘上的原图不动。所有会话都这样，不管有没有选生图模型，也不管图是不是画出来的。人自己发的图片不归它管，已经在对话里的也不会变。
 - 用哪个生图模型由 agent 决定。同时接着 OpenRouter 或 Radius 时，它也可能用那边的；想用指定的，在话里说一声。
 - 插件拿不到别的供应商存在 Pi Roam 里的密钥，所以由 App 另给一份，存在 Pi Roam 的密钥库里，读不回来，只发给选它时的那个地址。
 - 每次只请求一次，失败不自动重试，免得重复扣费。
