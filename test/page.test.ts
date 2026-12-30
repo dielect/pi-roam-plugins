@@ -145,3 +145,18 @@ test("what is no page, and what is there no more", { skip }, async () => {
 	assert.equal((await does({ do: "shut", target: mine.target })).places.length, 1);
 	assert.equal((await does({ do: "front", target: mine.target })).gone, true);
 });
+
+test("how far the steps are is written down beside them", { skip }, async () => {
+	await fresh();
+	const { mkdtemp, readFile, rm } = await import("node:fs/promises"), { tmpdir } = await import("node:os"), folder = await mkdtemp(`${tmpdir()}/roam-page-`), tell = `${folder}/told`;
+	try {
+		const first = await work({ url: home }), target = first.seen!.target, wanted = first.seen!.uses.find(({ fact }) => fact.words === "搜索")!.fact.box;
+		const done = await work({ target, tell, steps: [on(first, "搜索", { do: "fill", text: "geheimes" }), on(first, "查询", { do: "click" })] }), text = await readFile(tell, "utf8"), lines = text.trimEnd().split("\n").map((line) => JSON.parse(line));
+		assert.equal(done.why, "");
+		assert.deepEqual(lines.map(([step, count]) => [step, count]), [[0, 0], [0, 1], [1, 1], [1, 2]]);
+		assert.deepEqual(lines[0].slice(2), wanted);
+		assert.doesNotMatch(text, /geheim/);
+	} finally {
+		await rm(folder, { recursive: true });
+	}
+});

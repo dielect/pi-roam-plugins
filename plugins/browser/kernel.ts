@@ -121,6 +121,10 @@ export class Kernel {
 		});
 		return String(value.session_id);
 	}
+	/** Makes its window another size, also under an open picture. What is open there stays, and is laid out anew. */
+	async resize(id: string, width: number, height: number): Promise<void> {
+		await this.#ask("resizing a browser", "PATCH", `/browsers/${encodeURIComponent(id)}`, { body: { viewport: { width, height, force: true } }, again: true });
+	}
 	/** The id of the browser with this name or id, if it is there. */
 	async find(name: string): Promise<string | undefined> {
 		try {
@@ -179,6 +183,16 @@ export class Kernel {
 	async view(id: string, control: boolean, seconds: number): Promise<{ url: string; until: number }> {
 		const { value } = await this.#ask("asking for a browser's picture", "POST", `/browsers/${encodeURIComponent(id)}/live_view`, { body: { scope: control ? "control" : "read", ttl_seconds: seconds }, again: true });
 		return { url: String(value.url), until: Date.parse(value.expires_at) || Date.now() + seconds * 1000 };
+	}
+	/** Takes the browser's own arrow out of its picture, for all who see that and whoever moves it. */
+	async bare(id: string): Promise<void> {
+		await this.#ask("hiding a browser's arrow", "POST", `/browsers/${encodeURIComponent(id)}/computer/cursor`, { body: { hidden: true }, again: true, time: 10_000 });
+	}
+	/** What a program wrote to `file` beside the browser, as soon as there is more than `had`, or after some seconds. */
+	async more(id: string, file: string, had: number, ends: AbortSignal): Promise<string> {
+		const waits = 'n=0; while [ $n -lt 160 ]; do [ "$(wc -c <"$1" 2>/dev/null || echo 0)" -gt "$2" ] && break; n=$((n+1)); sleep 0.05; done; cat "$1" 2>/dev/null';
+		const { value } = await this.#ask("hearing from a browser", "POST", `/browsers/${encodeURIComponent(id)}/process/exec`, { body: { command: "sh", args: ["-c", `${waits}; true`, "sh", file, String(had)], timeout_sec: 15 }, time: 20_000, ends });
+		return Buffer.from(String(value?.stdout_b64 ?? ""), "base64").toString();
 	}
 	/** Keeps the browser's sign-ins under `profile`. It starts the browser anew. */
 	async save(id: string, profile: string): Promise<void> {

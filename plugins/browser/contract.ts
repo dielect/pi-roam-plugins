@@ -4,7 +4,7 @@ import { arr, bool, EpochMs, type IdOf, int, method, nul, num, obj, oneOf, opt, 
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { browser } from "./plugin.ts";
 
-export const VERSION = "0.1.1";
+export const VERSION = "0.2.0";
 export const SWITCHES = ["tabs", "open", "read", "act", "look", "handoff", "close"] as const;
 
 /** Whether agents may use a person's browser at all: one in Pi for every session, which a project or a session may override. */
@@ -52,10 +52,19 @@ export type Who = Static<typeof Who>;
 /**
  * One step as it is about to be done, for the app to show a hand at it. Where it is stands in the points of the picture (see
  * `width` in `now`), as far as the page as it was read tells; `width` 0: at no place. `text`: what is typed, chosen or
- * pressed. A password or a code is never there, since no agent fills those in.
+ * pressed. A password or a code is never there, since no agent fills those in. `view`: steps with the same number find the
+ * page scrolled to the same place.
  */
-export const Move = obj({ do: oneOf("fill", "click", "select", "check", "press", "scroll", "wait"), x: int(), y: int(), width: int(), height: int(), words: str(), text: str() });
+export const Move = obj({ do: oneOf("fill", "click", "select", "check", "press", "scroll", "wait"), x: int(), y: int(), width: int(), height: int(), words: str(), text: str(), view: opt(int()) });
 export type Move = Static<typeof Move>;
+/**
+ * How far an agent has come with its last `moves`, for as long as the tab is there. `id` only ever rises, and so does `done`
+ * for the same `id`: whoever misses some of it knows from the next. `step`: the one it is at, by its place in `moves`; `box`:
+ * where that really is, looked at just before. Told while they are done only to a person who has the picture open; else
+ * there is just how it ended. `cancelled`: the person took the tab.
+ */
+export const Work = obj({ id: int(), step: int(), done: int(), state: oneOf("running", "done", "failed", "cancelled"), at: EpochMs, box: opt(obj({ x: int(), y: int(), width: int(), height: int() })) });
+export type Work = Static<typeof Work>;
 export const Tab = obj({
 	tab: int(),
 	/** "": the person's own, of which no agent knows. */
@@ -71,6 +80,9 @@ export const Tab = obj({
 	words: str(),
 	/** The steps of what it does right now, all at once and in order, from just before they begin until they are done. */
 	moves: arr(Move),
+	work: opt(Work),
+	/** Rises whenever somebody else has the tab, or it is another one at Kernel: what was given out for an earlier one is void. */
+	turn: opt(int()),
 	/** A box of the page that waits for a yes or no, which only the person gives. */
 	dialog: str(),
 });
@@ -110,9 +122,10 @@ export const Browser = browser.remote("browser", {
 		 * `ready`: there is a key. `saving`: the browser starts anew to keep its sign-ins; every page loads once more.
 		 * `kept`: sign-ins are kept for the next one; `unsaved`: the person did something in it since that was not. `front`:
 		 * the tab that the picture shows, 0 for none. `width` and `height`: how large the picture of the last browser is, in its own points.
-		 * `proxy`: the person's own proxy it goes out through, as host:port, "" for none.
+		 * `proxy`: the person's own proxy it goes out through, as host:port, "" for none. `bare`: the browser's own arrow is
+		 * known not to be in the picture, so that the app can draw one.
 		 */
-		now: obj({ width: int(), height: int(), proxy: str(), ready: bool(), phase: oneOf("none", "opening", "open", "saving"), kept: bool(), unsaved: bool(), front: int(), tabs: arr(Tab), asks: arr(Ask) }),
+		now: obj({ width: int(), height: int(), proxy: str(), ready: bool(), phase: oneOf("none", "opening", "open", "saving"), kept: bool(), unsaved: bool(), front: int(), bare: opt(bool()), tabs: arr(Tab), asks: arr(Ask) }),
 		sites: arr(Rule),
 		/** The newest first, 50 at most. */
 		past: arr(Past),
@@ -120,6 +133,11 @@ export const Browser = browser.remote("browser", {
 	methods: {
 		/** How large the picture is on the phone, in points, for the next browser. */
 		size: method(obj(Size)),
+		/**
+		 * The same for the browser there is now: sites lay their pages out anew, as for a computer where it is wide. `now` has the
+		 * new size. Refused with `not-now` while an agent does something in it.
+		 */
+		resize: method(obj(Size)),
 		/**
 		 * The person's own proxy, so that sites see its address: for the browser there is now, and all after it. Kernel keeps the
 		 * password, not this server. Kernel has to reach it, so nothing at home behind a router will do. Refused if it doesn't
@@ -139,12 +157,17 @@ export const Browser = browser.remote("browser", {
 		/** Asks the browser where its tabs are now: what the person does in the picture itself nobody tells. */
 		refresh: method(),
 		/**
-		 * Where the picture is, good for some minutes. With `control` whoever has the address drives the browser, and it can't be
-		 * taken back: it is never written down. The app covers the picture as long as the tab in it is an agent's.
+		 * Where the picture is, good for some minutes. `tab` and `turn`: what the person thinks is in it; refused with `not-now`
+		 * if something else is. With `control` whoever has the address drives the browser, all of it, until `until` and not a moment
+		 * longer: Kernel cuts it off then, and can't before. So it is good for few minutes, is given only with a `tab` and its
+		 * `turn`, for one the person has in front, and is never written down. The app lets go of it as soon as `turn` is another.
 		 */
-		view: method(obj({ control: bool() }), obj({ url: str(), until: EpochMs })),
-		/** The person has the tab from now on; what the agent was doing there is stopped before this answers. */
-		take: method(One),
+		view: method(obj({ control: bool(), tab: opt(int()), turn: opt(int()) }), obj({ url: str(), until: EpochMs })),
+		/**
+		 * The person has the tab from now on; what the agent was doing there has ended before that is so. Refused with
+		 * `unreachable` where nobody can tell that it ended: then the agent still has it, and goes on. `turn`: the tab's from now on.
+		 */
+		take: method(One, obj({ turn: int() })),
 		/**
 		 * Back to the agent, with a word to it. `keep`: keep the sign-ins first. `heard`: an agent was waiting and goes on;
 		 * otherwise the app tells the session in a message.

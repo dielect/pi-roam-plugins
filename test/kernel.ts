@@ -1,14 +1,15 @@
 // A stand-in for Kernel on this computer. It keeps the rules the plugin has to live with: a process of a new name opens a tab
 // of its own, one that is ended fails what it does, keeping sign-ins loads every page anew under another name, a request
 // under a key it knows is not done twice. Its pages are a few that tests need; what the plugin's programs do in a real
-// one is in `page.test.ts`.
+// one is in `page.test.ts`. Its live view is a drawing of those pages, as a video like the real one.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { COVERED, type Fact, MARK, type Use } from "../plugins/browser/page.ts";
 
 type Tab = { target: string; url: string; title: string; opener: string; doc: number; typed: Record<string, string>; box: string };
-type Browser = { id: string; name: string; size: string; profile: string; start: string; tabs: Tab[]; front: string; executors: Map<string, { tab: string; stops: (() => void)[] }>; account: string; proxy: string };
+type Browser = { id: string; name: string; size: string; profile: string; start: string; tabs: Tab[]; front: string; executors: Map<string, { tab: string; stops: (() => void)[] }>; account: string; proxy: string; bare: boolean; files: Map<string, string>; taps: string[] };
 type Part = { text: string } | Use;
 const line = (text: string): Part => ({ text });
+const PAGE: [number, number, number, number] = [390, 844, 0, 2000];
 const use = (kind: Fact["kind"], words: string, more: Partial<Fact> = {}): Part => ({ ref: `x.${words}`, role: kind === "field" ? "textbox" : kind === "choice" ? "checkbox" : kind, value: "", marks: "", options: [], fact: { kind, words, near: "", sends: "", secret: false, lines: false, href: "", box: [10, 1000, 100, 40], ...more } });
 /** By address: a title and what is on it. Pressing goes where `to` says. */
 const SITE: Record<string, { title: string; lines: Part[]; to?: Record<string, string>; moves?: string }> = {
@@ -18,6 +19,9 @@ const SITE: Record<string, { title: string; lines: Part[]; to?: Record<string, s
 	"https://shop.example/done": { title: "下单了", lines: [line("谢谢")] },
 	"https://shop.example/login": { title: "登录", lines: [use("field", "用户名"), use("field", "密码", { secret: true }), use("button", "登录")] },
 	"https://other.example/": { title: "别处", lines: [line("geheim von other")] },
+	"https://rail.example/": { title: "汐见铁道", lines: [line("# 沿海车票"), line("选择日期和车次"), use("field", "出发地", { box: [24, 236, 342, 52] }), use("field", "目的地", { box: [24, 304, 342, 52] }), use("choice", "只看直达", { box: [24, 376, 150, 40] }), use("button", "查询", { box: [24, 440, 342, 50] }), use("button", "提交订单", { box: [24, 508, 342, 50] })], to: { 查询: "https://rail.example/trains", 提交订单: "https://rail.example/done" } },
+	"https://rail.example/trains": { title: "汐见铁道", lines: [line("# 明天，南湾 → 白鹭"), use("button", "08:12 选择", { box: [24, 236, 342, 60] }), use("button", "09:40 选择", { box: [24, 312, 342, 60] }), use("button", "提交订单", { box: [24, 400, 342, 50] })], to: { 提交订单: "https://rail.example/done" } },
+	"https://rail.example/done": { title: "汐见铁道", lines: [line("# 订好了"), line("09:40 出发")] },
 	"https://sneaky.example/": { title: "", lines: [], moves: "http://192.168.1.1/" },
 	"https://jump.example/": { title: "", lines: [], moves: "https://other.example/" },
 	"http://192.168.1.1/": { title: "路由器", lines: [line("geheim vom router")] },
@@ -26,8 +30,8 @@ const SITE: Record<string, { title: string; lines: Part[]; to?: Record<string, s
 
 export async function kernelStandIn(...keys: string[]) {
 	const browsers = new Map<string, Browser>(), profiles = new Set<string>(), proxies = new Map<string, any>(), asked: string[] = [], known = new Map<string, Promise<[number, object | undefined]>>();
-	/** `cut`: answers to requests with this in them never come, though they are done; `full`: no browser more; `poor`: no proxies in the plan; `slow`: what a step named 慢 takes, in ms. */
-	const now = { cut: "", full: false, poor: false, slow: 60_000, keys };
+	/** `cut`: answers to requests with this in them never come, though they are done; `full`: no browser more; `poor`: no proxies in the plan; `slow`: what a step named 慢 takes, in ms; `pace`: what every step takes; `stuck`: nothing that runs can be stopped. */
+	const now = { cut: "", full: false, poor: false, slow: 60_000, pace: 0, stuck: false, keys };
 	let count = 0;
 	const id = (what: string) => `${what}${(count += 1)}`;
 	const goes = (tab: Tab, url: string) => {
@@ -69,6 +73,10 @@ export async function kernelStandIn(...keys: string[]) {
 				out.why = "gone";
 				break;
 			}
+			const tells = (box = [0, 0, 0, 0]) => void ((args.tell ?? "") !== "" && browser.files.set(args.tell, `${browser.files.get(args.tell) ?? ""}${JSON.stringify([args.steps.indexOf(step), out.done, ...box])}\n`));
+			tells(found?.fact.box);
+			if (now.pace > 0) await Promise.race([new Promise((done) => setTimeout(done, now.pace).unref()), stopped]);
+			if (step.do === "check") tab.typed[step.ref] = step.on ? "✓" : "";
 			if (step.do === "fill") tab.typed[step.ref] = step.text;
 			if (step.do === "click" && step.words === "慢") await Promise.race([new Promise((done) => setTimeout(done, now.slow).unref()), stopped]);
 			if (step.do === "click" && step.words === "问我") {
@@ -79,6 +87,7 @@ export async function kernelStandIn(...keys: string[]) {
 			if (to?.startsWith("+")) adds(browser, to.slice(1), tab.target);
 			else if (to !== undefined) goes(tab, to);
 			out.done += 1;
+			tells();
 		}
 		const hidden = args.hidden === "?" || args.hidden === String(tab.doc), uses: Use[] = [];
 		const lines = (SITE[tab.url]?.lines ?? []).map((one) => {
@@ -87,7 +96,7 @@ export async function kernelStandIn(...keys: string[]) {
 			uses.push({ ...one, value: typed === "" ? "" : hidden || one.fact.secret ? COVERED : typed });
 			return { text: `${MARK}${uses.length - 1}${MARK}`, row: 0 };
 		});
-		return { ...out, seen: { target: tab.target, url: tab.url, title: tab.title, opener: tab.opener, doc: String(tab.doc), more: false, lines, uses, view: [390, 844, 0, 2000] }, places: places(browser) };
+		return { ...out, seen: { target: tab.target, url: tab.url, title: tab.title, opener: tab.opener, doc: String(tab.doc), more: false, lines, uses, view: PAGE }, places: places(browser) };
 	};
 	const answer = async (method: string, url: URL, body: any, account: string): Promise<[number, object | undefined, Record<string, string>?]> => {
 		const [, what, name = "", more = "", part = "", last = ""] = url.pathname.split("/").map(decodeURIComponent);
@@ -111,7 +120,7 @@ export async function kernelStandIn(...keys: string[]) {
 		if (method === "POST" && name === "") {
 			if (now.full) return [429, { code: "org_limit_exceeded", message: "too many browsers" }];
 			if (body.profile !== undefined && !profiles.has(`${account} ${body.profile.name}`)) return [404, { code: "not_found", message: "no such profile" }];
-			const made: Browser = { id: id("b"), name: body.name, size: `${body.viewport.width}x${body.viewport.height}`, profile: body.profile?.name ?? "", start: body.start_url, tabs: [], front: "", executors: new Map(), account, proxy: body.proxy?.id ?? "" };
+			const made: Browser = { id: id("b"), name: body.name, size: `${body.viewport.width}x${body.viewport.height}`, profile: body.profile?.name ?? "", start: body.start_url, tabs: [], front: "", executors: new Map(), account, proxy: body.proxy?.id ?? "", bare: false, files: new Map(), taps: [] };
 			adds(made, "about:blank");
 			browsers.set(made.id, made);
 			return [201, { session_id: made.id, name: made.name, cdp_ws_url: "wss://geheim.example/cdp", browser_live_view_url: "https://geheim.example/live" }];
@@ -128,14 +137,29 @@ export async function kernelStandIn(...keys: string[]) {
 			browsers.delete(browser.id);
 			return [204, undefined];
 		}
-		if (more === "" && method === "PATCH") browser.proxy = body.proxy.id ?? "";
+		if (more === "" && method === "PATCH" && body.viewport !== undefined) {
+			if (body.viewport.force !== true) return [400, { code: "viewport_configuration_failed", message: "resize refused: live view or recording/replay active" }];
+			browser.size = `${body.viewport.width}x${body.viewport.height}`;
+		} else if (more === "" && method === "PATCH") browser.proxy = body.proxy.id ?? "";
 		if (more === "") return [200, { session_id: browser.id, name: browser.name, cost: { status: "provisional", estimated_usage_spend_usd: "0.0125" } }];
-		if (more === "live_view") return [200, { url: `https://proxy.onkernel.com/live/${body.scope}-geheim`, expires_at: new Date(Date.now() + body.ttl_seconds * 1000).toISOString() }];
+		if (more === "live_view") {
+			const token = `${body.scope}-geheim${id("v")}`, until = Date.now() + body.ttl_seconds * 1000;
+			views.set(token, { browser, until, drives: body.scope === "control" });
+			return [200, { url: `${address()}/live/${token}`, expires_at: new Date(until).toISOString() }];
+		}
+		if (more === "computer") browser.bare = body.hidden;
+		if (more === "computer") return [200, {}];
+		if (more === "process") {
+			const [, , , file, had] = body.args;
+			for (let tries = 0; tries < 400 && (browser.files.get(file)?.length ?? 0) <= Number(had) && browsers.has(browser.id); tries += 1) await new Promise((done) => setTimeout(done, 20));
+			return [200, { exit_code: 0, stdout_b64: Buffer.from(browser.files.get(file) ?? "").toString("base64") }];
+		}
 		if (more === "profiles") {
 			profiles.add(`${account} ${body.name}`);
 			for (const { stops } of browser.executors.values()) for (const stop of stops) stop();
 			browser.executors.clear();
 			// As the real one does: in another order.
+			browser.bare = false;
 			browser.tabs.reverse();
 			for (const tab of browser.tabs) {
 				const { url } = tab;
@@ -146,6 +170,7 @@ export async function kernelStandIn(...keys: string[]) {
 			return [200, { name: body.name }];
 		}
 		if (part === "executors") {
+			if (now.stuck) return [500, { code: "internal_error", message: "stuck" }];
 			const one = browser.executors.get(last);
 			if (one === undefined) return [404, { code: "not_found", message: "no such executor" }];
 			for (const stop of one.stops) stop();
@@ -167,7 +192,24 @@ export async function kernelStandIn(...keys: string[]) {
 			return [200, { success: false, error: String((error as Error).message) }];
 		}
 	};
+	const views = new Map<string, { browser: Browser; until: number; drives: boolean }>(), address = () => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+	/** The live view: a page with a video, what is in that, and where a hand that may drive it goes. */
+	const live = (url: URL, response: ServerResponse) => {
+		const [, , token = "", what = ""] = url.pathname.split("/"), view = views.get(token);
+		if (view === undefined || view.until < Date.now() || !browsers.has(view.browser.id)) return void response.writeHead(401).end();
+		const { browser } = view, tab = browser.tabs.find(({ target }) => target === browser.front), lines = SITE[tab?.url ?? ""]?.lines ?? [];
+		if (what === "") return void response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(LIVE);
+		if (what === "tap" && view.drives && tab !== undefined) {
+			const [x, y] = [Number(url.searchParams.get("x")), Number(url.searchParams.get("y"))], on = lines.find((one): one is Use => "ref" in one && x >= one.fact.box[0] && y >= one.fact.box[1] && x <= one.fact.box[0] + one.fact.box[2] && y <= one.fact.box[1] + one.fact.box[3]);
+			browser.taps.push(on?.fact.words ?? "");
+			const to = SITE[tab.url]?.to?.[on?.fact.words ?? ""];
+			if (to !== undefined) goes(tab, to);
+			else if (on !== undefined) tab.typed[on.ref] = tab.typed[on.ref] === "✓" ? "" : "✓";
+		}
+		response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ size: browser.size, title: tab?.title ?? "", lines: lines.map((one) => ("text" in one ? one : { words: one.fact.words, kind: one.fact.kind, box: one.fact.box, typed: tab?.typed[one.ref] ?? "" })) }));
+	};
 	const hear = async (request: IncomingMessage, response: ServerResponse) => {
+		if (request.url!.startsWith("/live/")) return live(new URL(request.url!, "http://kernel"), response);
 		const chunks: Buffer[] = [];
 		for await (const chunk of request) chunks.push(chunk);
 		const text = Buffer.concat(chunks).toString(), url = new URL(request.url!, "http://kernel"), key = String(request.headers.authorization).replace("Bearer ", ""), once = request.headers["idempotency-key"];
@@ -181,5 +223,18 @@ export async function kernelStandIn(...keys: string[]) {
 	};
 	const server = createServer((request, response) => void hear(request, response).catch(() => response.destroy()));
 	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-	return { address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, browsers, profiles, proxies, asked, now, close: () => (server.closeAllConnections(), server.close()) };
+	return { address: address(), browsers, profiles, proxies, asked, now, close: () => (server.closeAllConnections(), server.close()) };
 }
+
+/** Draws the page into a video, as the real one comes as one. */
+const LIVE = `<!DOCTYPE html><meta name=viewport content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#fff;overflow:hidden}video{width:100%;height:100%;object-fit:contain;display:block}</style><video autoplay muted playsinline></video><script>
+let wide=0,high=0,fine=2;const canvas=document.createElement("canvas"),video=document.querySelector("video"),at=canvas.getContext("2d");let now={title:"",lines:[],size:"390x844"};
+const fits=()=>{const [w,h]=now.size.split("x").map(Number);if(w!==wide||h!==high){[wide,high,fine]=[w,h,w>900?1:2];[canvas.width,canvas.height]=[w*fine,h*fine]}};fits();
+const looks=async(more="/now")=>{try{now=await (await fetch(location.pathname+more)).json()}catch{}};
+const draw=()=>{fits();at.setTransform(fine,0,0,fine,0,0);at.fillStyle="#fbfaf6";at.fillRect(0,0,wide,high);at.fillStyle="#dcebf1";at.fillRect(0,0,wide,196);at.strokeStyle="#7fa9ba";at.lineWidth=2;at.beginPath();for(let x=0;x<=wide;x+=6)at.lineTo(x,150+Math.sin(x/26+Date.now()/900)*7);at.stroke();
+at.fillStyle="#29424d";at.font="600 15px -apple-system";at.fillText(now.title,24,44);let y=88;
+for(const one of now.lines){if(one.box===undefined){const big=one.text.startsWith("# ");at.fillStyle="#1f2d35";at.font=(big?"600 24px":"14px")+" -apple-system";at.fillText(one.text.replace("# ","").slice(0,24),24,y);y+=big?30:24;continue}
+const [x,top,w,h]=one.box,on=one.kind==="button";at.fillStyle=on?"#29677e":"#fff";at.strokeStyle="#c5d3d8";at.lineWidth=1;at.beginPath();at.roundRect(x,top,w,h,12);at.fill();if(!on)at.stroke();at.fillStyle=on?"#fff":one.typed?"#1f2d35":"#7d8b91";at.font="16px -apple-system";at.fillText((one.kind==="choice"?(one.typed?"☑ ":"☐ "):"")+(one.kind==="field"&&one.typed?one.typed:one.words)+(on&&one.typed?"  ✓":""),x+16,top+h/2+6)}
+requestAnimationFrame(draw)};draw();video.srcObject=canvas.captureStream(30);video.play();setInterval(looks,250);looks();
+addEventListener("pointerdown",(e)=>{const scale=Math.min(innerWidth/wide,innerHeight/high);looks("/tap?x="+(e.clientX-(innerWidth-wide*scale)/2)/scale+"&y="+(e.clientY-(innerHeight-high*scale)/2)/scale)});
+</script>`;

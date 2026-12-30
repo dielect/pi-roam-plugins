@@ -3,7 +3,7 @@ import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { admitOwner, PersonsRemoved, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
-import { About, Account, Browser, Key, type Move, SWITCHES, Tabs, VERSION, WebKind } from "./contract.ts";
+import { About, Account, Browser, Key, type Move, SWITCHES, Tabs, VERSION, WebKind, type Work } from "./contract.ts";
 import { Keeper, serveKeeper } from "./keeper.ts";
 import { browser } from "./plugin.ts";
 
@@ -38,15 +38,17 @@ export default defineFacet((host) => {
 				kept: row?.kept ?? false,
 				unsaved: row?.unsaved ?? false,
 				front: row?.front ?? 0,
+				bare: row?.bare ?? false,
 				width: row?.wide ?? 0,
 				height: row?.high ?? 0,
 				proxy: row?.through ?? "",
-				tabs: all.rows.map(({ moves, ...tab }) => ({ ...tab, moves: moves === "" ? [] : (JSON.parse(moves) as Move[]) })),
+				tabs: all.rows.map(({ moves, work, ...tab }) => ({ ...tab, moves: moves === "" ? [] : (JSON.parse(moves) as Move[]), ...(work === "" ? {} : { work: JSON.parse(work) as Work }) })),
 				asks: open.rows.map(({ words, until, ...ask }) => ({ ...ask, words: JSON.parse(words) as string[], until: epochOf(until) })),
 			})),
 			sites: self.derive([rules], ([{ rows }]) => rows),
 			past: self.derive([pasts], ([{ rows }]) => rows.map(({ at, ...one }) => ({ ...one, at: epochOf(at) }))),
 			size: (size, ctx) => keeper.size({ ...me, ...size }, ctx),
+			resize: (size, ctx) => keeper.resize({ ...me, ...size }, ctx),
 			proxy: (to, ctx) => keeper.route({ ...me, to }, ctx),
 			noProxy: (ctx) => keeper.route({ ...me, to: null }, ctx),
 			open: ({ url }, ctx) => keeper.mine({ ...me, url }, ctx),
@@ -56,7 +58,7 @@ export default defineFacet((host) => {
 			reload: does("reload"),
 			show: does("front"),
 			refresh: (ctx) => keeper.refresh(me, ctx),
-			view: ({ control }, ctx) => keeper.view({ ...me, control }, ctx),
+			view: (asked, ctx) => keeper.view({ ...me, ...asked }, ctx),
 			take: ({ tab }, ctx) => keeper.take({ ...me, tab }, ctx),
 			giveBack: ({ tab, note, keep }, ctx) => keeper.giveBack({ ...me, tab, note: note ?? "", keep: keep ?? false }, ctx),
 			share: ({ tab, session }, ctx) => keeper.share({ ...me, tab, session }, ctx),

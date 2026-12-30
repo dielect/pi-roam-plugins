@@ -120,8 +120,8 @@ test("the app is told each step and where it is before it is done; the agent onl
 	await it.says("once", "press");
 	const moves = await soon("no steps are told", async () => (await it.now()).tabs[0].moves[0] && (await it.now()).tabs[0].moves);
 	assert.deepEqual(moves, [
-		{ do: "fill", x: 10, y: 402, width: 100, height: 40, words: "搜索", text: "耳机" },
-		{ do: "click", x: 10, y: 402, width: 100, height: 40, words: "慢", text: "" },
+		{ do: "fill", x: 10, y: 402, width: 100, height: 40, words: "搜索", text: "耳机", view: 1 },
+		{ do: "click", x: 10, y: 402, width: 100, height: 40, words: "慢", text: "", view: 1 },
 	]);
 	const done = await slow;
 	assert.deepEqual([done.why, done.changes, done.text], ["", true, '+ [1 输入框 搜索 = "耳机"]\n- [1 输入框 搜索 = ""]']);
@@ -241,8 +241,15 @@ test("the person takes over in the middle, signs in, and gives it back", TIME, (
 	await it.says("once", "press");
 	await soon("it doesn't work", async () => (await it.now()).tabs[0].doing === "act" && it.kernel.asked.filter((one: string) => one.endsWith("/execute")).length >= 2);
 	await new Promise((done) => setTimeout(done, 150));
-	await it.mine("take", { tab: page.tab });
+	// Kernel can't say that it stopped: then it is not the person's, and goes on.
+	const [before] = (await it.now()).tabs;
+	it.kernel.now.stuck = true;
+	await assert.rejects(it.mine("take", { tab: page.tab }), /unreachable|off/);
+	assert.deepEqual([(await it.now()).tabs[0].who, (await it.now()).tabs[0].turn, before.work.state], ["agent", before.turn, "running"]);
+	it.kernel.now.stuck = false;
+	const { turn } = await it.mine("take", { tab: page.tab });
 	assert.equal((await slow).why, "taken");
+	assert.deepEqual([turn, (await it.now()).tabs[0].turn, (await it.now()).tabs[0].work.state], [before.turn + 1, turn, "cancelled"]);
 	assert.equal([...it.kernel.browsers.values()][0].tabs.filter(({ url }: any) => url === SHOP).length, 1, "its tab stays");
 	for (const [what, args] of [["read", {}], ["look", {}], ["close", {}], ["act", { rev: page.rev, steps: [{ do: "wait" }] }], ["open", { url: SHOP, why: "" }]] as const) assert.equal((await it.agent(what, { tab: page.tab, ...args })).why, "person", what);
 	assert.deepEqual((await it.agent("tabs")).tabs, [{ tab: page.tab, title: "", url: "", who: "person" }]);
@@ -303,10 +310,23 @@ test("the person's own tabs are nobody else's, until they are shared", TIME, () 
 	const shape = (now: any) => now.tabs.map(({ tab, session, url }: any) => [tab, session, url]);
 	assert.deepEqual(shape(await it.now()), shape(before));
 	assert.deepEqual((await it.agent("tabs", undefined, other)).tabs, [], "another session has none of it");
-	const view = await it.mine("view", { control: true });
+	// The picture, and what drives it: only of what the person has in front, as they know it.
+	const look = await it.mine("view", { control: false });
+	assert.match(look.url, /read/);
+	const one = async () => (await it.now()).tabs.find((all: any) => all.tab === tab), drives = (more: object) => it.mine("view", { control: true, ...more });
+	const notNow = (error: any) => error.code === "shanhai.browser.not-now";
+	await assert.rejects(drives({}), /gone/);
+	await assert.rejects(drives({ tab: page.tab, turn: (await it.now()).tabs.find((all: any) => all.tab === page.tab).turn }), notNow, "an agent has it");
+	await it.mine("show", { tab });
+	await assert.rejects(drives({ tab }), notNow);
+	await assert.rejects(drives({ tab, turn: (await one()).turn - 1 }), notNow, "of an earlier time");
+	const view = await drives({ tab, turn: (await one()).turn });
 	assert.match(view.url, /control/);
-	assert.ok(view.until > Date.now() && view.until < Date.now() + 11 * 60_000);
-	assert.ok(!JSON.stringify(await it.now()).includes("onkernel"));
+	assert.ok(view.until > Date.now() && view.until < Date.now() + 6 * 60_000);
+	await it.mine("show", { tab: page.tab });
+	await assert.rejects(drives({ tab, turn: (await one()).turn }), notNow, "another is in front");
+	assert.ok(!JSON.stringify(await it.now()).includes("/live/"));
+	await soon("its own arrow is seen", async () => (await it.now()).bare && [...it.kernel.browsers.values()][0].bare);
 }));
 
 test("whoever else writes there, none of it", TIME, () => world(async (it) => {
@@ -417,3 +437,45 @@ test("a real session's agent gets the page as text, and what to do when it can't
 	callAnswer("codemode", { code: `return (await tools.${TOOL}open({ url: "${SHOP}", why: "看看" })).page;` }), "one",
 	callAnswer("codemode", { code: `return await tools.${TOOL}act({ tab: 1, rev: 99, steps: [{ do: "click", ref: 1 }] });` }), "two",
 ] }));
+
+test("a browser that is open gets another size, and not under an agent's hands", TIME, () => world(async (it) => {
+	const { tab } = await it.mine("open", { url: "https://shop.example/" });
+	await it.mine("resize", { width: 1280, height: 2284 });
+	const now = await it.now();
+	assert.deepEqual([now.width, now.height, now.tabs[0].tab, [...it.kernel.browsers.values()][0].size], [1280, 2284, tab, "1280x2284"]);
+	await it.mine("rule", { site: "rail.example", rule: "always" });
+	it.kernel.now.pace = 300;
+	const page = await it.agent("open", { url: "https://rail.example/", why: "" }), done = it.agent("act", { tab: page.tab, rev: page.rev, steps: [{ do: "fill", ref: "出发地", text: "南湾" }] });
+	while (!(await it.now()).tabs.some(({ doing }: any) => doing === "act")) await new Promise((next) => setTimeout(next, 10));
+	await assert.rejects(it.mine("resize", { width: 390, height: 700 }), { code: "shanhai.browser.not-now" });
+	assert.equal((await done).why, "");
+	await it.mine("quit", { keep: false });
+	await assert.rejects(it.mine("resize", { width: 390, height: 700 }), { code: "shanhai.browser.gone" });
+}));
+
+test("whoever looks on hears how far the steps are", TIME, () => world(async (it) => {
+	await it.mine("rule", { site: "rail.example", rule: "always" });
+	it.kernel.now.pace = 200;
+	const page = await it.agent("open", { url: "https://rail.example/", why: "" }), one = async () => (await it.now()).tabs[0];
+	const steps = [{ do: "fill", ref: "出发地", text: "南湾" }, { do: "check", ref: "只看直达" }, { do: "fill", ref: "目的地", text: "白鹭" }];
+	const act = async (rev: number) => {
+		const heard: any[] = [];
+		let going = true;
+		const done = it.agent("act", { tab: page.tab, rev, steps }).finally(() => (going = false));
+		for (; going; await new Promise((next) => setTimeout(next, 15))) {
+			const now = await one();
+			if (now.work !== undefined && JSON.stringify(heard.at(-1)?.work) !== JSON.stringify(now.work)) heard.push(now);
+		}
+		return { answer: await done, heard };
+	};
+	const { answer, heard } = await act(page.rev), first = (await one()).work;
+	assert.deepEqual([answer.why, first.state, first.done, new Set(heard.filter(({ work }) => work.state === "running").map(({ work }) => work.done)).size], ["", "done", 3, 1], "nobody looks: only how it ended");
+	assert.ok(!it.kernel.asked.some((one: string) => one.includes("process")), "and nothing is asked for it");
+	await it.mine("view", { control: false, tab: page.tab });
+	const again = await act(answer.rev), running = again.heard.filter(({ work }) => work.id > first.id && work.state === "running");
+	assert.deepEqual([...new Set(running.map(({ work }) => work.step))], [0, 1, 2]);
+	assert.deepEqual(running.map(({ work }) => work.done), running.map(({ work }) => work.done).toSorted((a, b) => a - b));
+	assert.deepEqual(running.find(({ work }) => work.step === 1 && work.box !== undefined).work.box, { x: 24, y: 376, width: 150, height: 40 });
+	assert.doesNotMatch(JSON.stringify(running.map(({ work }) => work)), /南湾|rail/, "how far, and nothing of what");
+	assert.equal(new Set(running[0].moves.map(({ view }: any) => view)).size, 1, "nothing scrolls");
+}));

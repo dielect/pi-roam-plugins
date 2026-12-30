@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, arr, bool, type Context, type Ctx, EpochMs, epochOf, eq, type FacetHost, int, method, not, nul, num, obj, oneOf, opt, PersonId, type PiRoamPrincipal, PluginError, queries, query, str, ThingId, union, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { callerKey, Http, OneThing, RolePersons, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
-import { Account, Answer, type Ask, type Move, Said, type StepAsked, StepAsked as Step, Why, type Who } from "./contract.ts";
+import { Account, Answer, type Ask, type Move, Said, type StepAsked, StepAsked as Step, Why, type Who, type Work } from "./contract.ts";
 import { absent, Broke, crowded, Kernel, KernelError, refused, Unanswered } from "./kernel.ts";
 import { around, type Asked, changed, type Chore, chore, type Chored, type Done, type Fact, type Found, looking, parted, type Place, planned, type Seen, type Step as Doing, type Text, working, written } from "./page.ts";
 import { browser } from "./plugin.ts";
@@ -19,16 +19,16 @@ const Browsers = browser.table("browsers", {
 	version: 1,
 	columns: {
 		person: PersonId, browser: str(), name: str(), asked: bool(), phase: str<"none" | "opening" | "open" | "saving">(),
-		kept: bool(), unsaved: bool(), front: int(), next: int(), width: int(), height: int(), wide: int(), high: int(), proxy: str(), through: str(),
+		kept: bool(), unsaved: bool(), front: int(), next: int(), width: int(), height: int(), wide: int(), high: int(), proxy: str(), through: str(), bare: bool(),
 	},
 	key: ["person"],
 });
-/** `moves`: as JSON, only while they are done. `target`: Chrome's name of it, "" until it is there. `executor`: the process at Kernel that has it, "" for the one they share. `hidden`: the document a person typed in. */
+/** `moves`: as JSON, only while they are done; `work`, too: how far they are, "" before the first. `turn`: how often somebody else had it. `target`: Chrome's name of it, "" until it is there. `executor`: the process at Kernel that has it, "" for the one they share. `hidden`: the document a person typed in. */
 const Tabs = browser.table("tabs", {
 	version: 1,
 	columns: {
 		person: PersonId, tab: int(), session: str(), target: str(), opener: int(), executor: str(), url: str(), title: str(), who: str<Who>(), why: str(), login: bool(),
-		doing: str<"" | "open" | "read" | "act" | "look">(), words: str(), moves: str(), rev: int(), hidden: str(), dialog: str(),
+		doing: str<"" | "open" | "read" | "act" | "look">(), words: str(), moves: str(), work: str(), turn: int(), rev: int(), hidden: str(), dialog: str(),
 	},
 	key: ["person", "tab"],
 });
@@ -45,19 +45,19 @@ const Spent = browser.table("spent", { version: 1, columns: { month: str(), micr
 const SLOT = "one";
 
 const seconds = (name: string, usual: number) => Number(process.env[name] ?? usual) * 1000;
-/** In ms: how long an agent waits for an answer, and for the person to do something; how long a question is kept after that; how long a yes given then is good. In s: a picture's address. */
-const ASKS = seconds("BROWSER_ASKS", 600), WAITS = seconds("BROWSER_WAITS", 600), KEEPS = 7 * 24 * 3_600_000, GRANTS = 3_600_000, VIEW = 600;
+/** In ms: how long an agent waits for an answer, and for the person to do something; how long a question is kept after that; how long a yes given then is good. In s: a picture's address, and one that drives the browser, which nobody can take back. */
+const ASKS = seconds("BROWSER_ASKS", 600), WAITS = seconds("BROWSER_WAITS", 600), KEEPS = 7 * 24 * 3_600_000, GRANTS = 3_600_000, VIEW = 600, DRIVES = 300;
 /** Kernel has eight processes with tabs of their own for each browser; and more would confuse everybody. */
 const MOST = 5, PASTS = 200;
 
 const P = { person: PersonId }, One = { ...P, tab: int() };
-const TabRow = obj({ tab: int(), session: str(), url: str(), title: str(), who: str<Who>(), why: str(), login: bool(), doing: oneOf("", "open", "read", "act", "look"), words: str(), moves: str(), dialog: str() });
+const TabRow = obj({ tab: int(), session: str(), url: str(), title: str(), who: str<Who>(), why: str(), login: bool(), doing: oneOf("", "open", "read", "act", "look"), words: str(), moves: str(), work: str(), turn: int(), dialog: str() });
 export const Keeper = browser.local("keeper", {
 	version: 1,
 	params: {},
 	members: {
 		status: obj({ from: oneOf("none", "person", "environment"), logins: int({ min: 0 }) }),
-		browsers: queries(obj({ phase: oneOf("none", "opening", "open", "saving"), kept: bool(), unsaved: bool(), front: int(), wide: int(), high: int(), through: str() }), { of: obj(P) }),
+		browsers: queries(obj({ phase: oneOf("none", "opening", "open", "saving"), kept: bool(), unsaved: bool(), front: int(), wide: int(), high: int(), through: str(), bare: bool() }), { of: obj(P) }),
 		tabs: queries(TabRow, { of: obj(P) }),
 		asks: queries(obj({ ask: str(), kind: oneOf("site", "press", "logins"), session: str(), tab: int(), site: str(), words: str(), why: str(), grave: bool(), until: int(), kept: bool() }), { of: obj(P) }),
 		rules: queries(obj({ site: str(), rule: oneOf("always", "never") }), { of: obj(P) }),
@@ -67,12 +67,13 @@ export const Keeper = browser.local("keeper", {
 		removeKey: method(obj({ anyway: opt(bool()) })),
 		spent: method(undefined, obj({ month: str(), dollars: num() })),
 		size: method(obj({ ...P, width: int(), height: int() })),
+		resize: method(obj({ ...P, width: int(), height: int() })),
 		route: method(obj({ ...P, to: union([obj({ protocol: oneOf("http", "https"), host: str(), port: int(), username: opt(str()), password: opt(str()) }), nul()]) })),
 		mine: method(obj({ ...P, url: str() }), obj({ tab: int(), net: str() })),
 		does: method(obj({ ...One, what: oneOf("go", "back", "forward", "reload", "front"), url: opt(str()) }), obj({ net: str() })),
 		refresh: method(obj(P)),
-		view: method(obj({ ...P, control: bool() }), obj({ url: str(), until: EpochMs })),
-		take: method(obj(One)),
+		view: method(obj({ ...P, control: bool(), tab: opt(int()), turn: opt(int()) }), obj({ url: str(), until: EpochMs })),
+		take: method(obj(One), obj({ turn: int() })),
 		giveBack: method(obj({ ...One, note: str(), keep: bool() }), obj({ heard: bool() })),
 		share: method(obj({ ...One, session: WorkspaceId })),
 		unshare: method(obj(One)),
@@ -110,9 +111,9 @@ const CODES: Partial<Record<Why, string>> = { off: "unreachable", gone: "gone", 
 
 type Row = {
 	person: PersonId; tab: number; session: string; target: string; opener: number; executor: string; url: string; title: string; who: Who; why: string; login: boolean;
-	doing: "" | "open" | "read" | "act" | "look"; words: string; moves: string; rev: number; hidden: string; dialog: string;
+	doing: "" | "open" | "read" | "act" | "look"; words: string; moves: string; work: string; turn: number; rev: number; hidden: string; dialog: string;
 };
-type Own = { person: PersonId; browser: string; name: string; asked: boolean; phase: "none" | "opening" | "open" | "saving"; kept: boolean; unsaved: boolean; front: number; next: number; width: number; height: number; wide: number; high: number; proxy: string; through: string };
+type Own = { person: PersonId; browser: string; name: string; asked: boolean; phase: "none" | "opening" | "open" | "saving"; kept: boolean; unsaved: boolean; front: number; next: number; width: number; height: number; wide: number; high: number; proxy: string; through: string; bare: boolean };
 type Read = { rev: number; text: Text; parts: string[]; view: Seen["view"] };
 
 export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
@@ -167,14 +168,15 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		});
 		const change = (person: PersonId, to: Partial<Omit<Own, "person">>) => tx(async (tx) => {
 			if ((await tx.get(browsers, { person })) !== undefined) return void tx.update(browsers, { person }, to);
-			tx.put(browsers, { person, browser: "", name: "", asked: false, phase: "none", kept: false, unsaved: false, front: 0, next: 1, width: 390, height: 844, wide: 0, high: 0, proxy: "", through: "", ...to });
+			tx.put(browsers, { person, browser: "", name: "", asked: false, phase: "none", kept: false, unsaved: false, front: 0, next: 1, width: 390, height: 844, wide: 0, high: 0, proxy: "", through: "", bare: false, ...to });
 		});
 		const alter = (person: PersonId, tab: number, to: Partial<Omit<Row, "person" | "tab">>) => tx(async (tx) => {
-			if ((await tx.get(tabs, { person, tab })) !== undefined) tx.update(tabs, { person, tab }, to);
+			const row = await tx.get(tabs, { person, tab });
+			if (row !== undefined) tx.update(tabs, { person, tab }, { ...to, ...(to.who === undefined || to.who === row.who ? {} : { turn: row.turn + 1 }) });
 		});
 		const putTab = (person: PersonId, row: Partial<Row>): Promise<Row> => tx(async (tx) => {
 			const { next } = (await tx.get(browsers, { person }))!;
-			const made: Row = { person, tab: next, session: "", target: "", opener: 0, executor: "", url: "", title: "", who: "person", why: "", login: false, doing: "", words: "", moves: "", rev: 0, hidden: "", dialog: "", ...row };
+			const made: Row = { person, tab: next, session: "", target: "", opener: 0, executor: "", url: "", title: "", who: "person", why: "", login: false, doing: "", words: "", moves: "", work: "", turn: 0, rev: 0, hidden: "", dialog: "", ...row };
 			tx.update(browsers, { person }, { next: next + 1 });
 			tx.put(tabs, made);
 			return made;
@@ -191,6 +193,8 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		const reads = new Map<string, Read>(), runs = new Map<string, { stop: AbortController; browser: string; executor: string }>();
 		const allowed = new Map<string, { once: Set<string>; free: Set<string>; grants: Map<string, number> }>();
 		const waiting = new Map<string, Set<(how: { note: string } | Why) => void>>(), questions = new Map<string, { person: PersonId; tab: number; kind: Ask["kind"]; grave: boolean; tell: (said: Said | "silent" | "taken") => void }>();
+		/** Tabs that a person is just taking: nothing new begins there. And until when a person has a picture. */
+		const taking = new Set<string>(), pictures = new Map<string, number>();
 		const at = (person: string, tab: number) => `${person} ${tab}`;
 		const mayBe = (session: string) => {
 			const there = allowed.get(session) ?? { once: new Set<string>(), free: new Set<string>(), grants: new Map<string, number>() };
@@ -281,9 +285,15 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					return understood(person, "", false, Promise.reject(error));
 				}
 			}
-			await change(person, { browser: id, phase: "open", unsaved: false, front: 0 });
+			await change(person, { browser: id, phase: "open", unsaved: false, front: 0, bare: false });
+			later(bares(person, service, id));
 			return id;
 		});
+		/** Nobody waits for it: until it is done, the app draws no arrow of its own. */
+		const bares = async (person: PersonId, service: Kernel, id: string) => {
+			await service.bare(id);
+			if ((await browserOf(person))?.browser === id) await change(person, { bare: true });
+		};
 		const prefixNow = () => tx(async (tx) => {
 			const row = await tx.get(install, { slot: SLOT }), id = row?.id ?? randomBytes(4).toString("hex");
 			if (row === undefined) tx.put(install, { slot: SLOT, id });
@@ -344,7 +354,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 						extra.push(place.target);
 						continue;
 					}
-					const made: Row = { person, tab: next, session: agents ? from.session : "", target: place.target, opener: from?.tab ?? 0, executor: "", url: place.url, title: place.title, who: agents ? "agent" : "person", why: "", login: false, doing: "", words: "", moves: "", rev: 0, hidden: "", dialog: "" };
+					const made: Row = { person, tab: next, session: agents ? from.session : "", target: place.target, opener: from?.tab ?? 0, executor: "", url: place.url, title: place.title, who: agents ? "agent" : "person", why: "", login: false, doing: "", words: "", moves: "", work: "", turn: 0, rev: 0, hidden: "", dialog: "" };
 					next += 1;
 					rows.push(made);
 					tx.put(tabs, made);
@@ -393,13 +403,14 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 						for (const row of rows) {
 							const place = same.get(row.tab);
 							if (place === undefined) tx.delete(tabs, { person, tab: row.tab });
-							else tx.update(tabs, { person, tab: row.tab }, { target: place.target, url: place.url, title: place.title, executor: "", rev: row.rev + 1, hidden: "", dialog: "" });
+							else tx.update(tabs, { person, tab: row.tab }, { target: place.target, url: place.url, title: place.title, executor: "", turn: row.turn + 1, rev: row.rev + 1, hidden: "", dialog: "" });
 						}
 					});
 					for (const { tab } of rows) {
 						reads.delete(at(person, tab));
 						if (same.get(tab) === undefined) wakes(person, tab, "gone");
 					}
+					later(bares(person, service, id));
 					const shown = same.get(now.front);
 					if (shown !== undefined) await service.run(id, chore({ do: "front", target: shown.target }), { executor: "", seconds: 20 }).catch(() => {});
 					if (fault !== undefined) throw fault;
@@ -507,14 +518,14 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			runs.set(key, mine);
 			const now = await tabOf(person, tab), id = (await browserOf(person))?.browser ?? "";
 			[mine.browser, mine.executor] = [id, now?.executor ?? ""];
-			if (now === undefined || id === "" || now.who !== "agent" || stop.signal.aborted) {
+			if (now === undefined || id === "" || now.who !== "agent" || stop.signal.aborted || taking.has(key)) {
 				if (runs.get(key) === mine) runs.delete(key);
 				throw new Stop(now === undefined || id === "" ? "gone" : "taken");
 			}
 			try {
 				return await understood(person, id, acts, service.run(id, code, { executor: now.executor, seconds: 90, ends: stop.signal }));
 			} catch (error) {
-				if (stop.signal.aborted) throw new Stop("taken");
+				if (stop.signal.aborted || taking.has(key)) throw new Stop("taken");
 				throw error;
 			} finally {
 				if (runs.get(key) === mine) runs.delete(key);
@@ -525,14 +536,26 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			await run(row, chore({ do: "go", target: (await tabOf(row.person, row.tab))?.target ?? row.target, url: "about:blank" }), false).catch(() => {});
 			await alter(row.person, row.tab, { url: "about:blank", title: "" });
 		};
+		/** Follows what the program that does an agent's steps writes of them. */
+		const hears = async (person: PersonId, file: string, ends: AbortSignal, tell: (now: Partial<Work>) => Promise<void>) => {
+			const id = (await browserOf(person))?.browser ?? "", service = await kernel();
+			for (let had = 0; !ends.aborted;) {
+				const all = await service.more(id, file, had, ends), last = all.slice(0, all.lastIndexOf("\n") + 1).trimEnd().split("\n").at(-1) ?? "";
+				if (last === "" || ends.aborted) continue;
+				had = Buffer.byteLength(all);
+				const [step = 0, done = 0, x = 0, y = 0, width = 0, height = 0] = JSON.parse(last) as number[];
+				await tell({ step, done, box: width > 0 ? { x, y, width, height } : undefined });
+			}
+		};
 		/** Works in an agent's tab, and tells what is there then: only of a site it may be on. */
-		const load = async (row: Row, what: Pick<Asked, "url" | "steps" | "site">, ends?: AbortSignal): Promise<Answer> => {
+		const load = async (row: Row, what: Pick<Asked, "url" | "steps" | "site" | "tell">, ends?: AbortSignal, over?: (done: Done) => Promise<void>): Promise<Answer> => {
 			const { person, session, tab } = row, key = at(person, tab), acts = what.steps !== undefined;
 			const now = (await tabOf(person, tab)) ?? row, shown = (await browserOf(person))?.front ?? 0, there = shown === 0 ? undefined : await tabOf(person, shown);
 			// Until it is read again nothing that was read counts.
 			const before = reads.get(key)?.text;
 			reads.delete(key);
 			const done: Done = await run(now, working({ target: now.target, hidden: now.hidden, front: there?.target ?? "", ...what }), acts);
+			await over?.(done);
 			if (done.seen !== undefined) await alter(person, tab, { target: done.seen.target, url: done.seen.url, title: done.seen.title });
 			await adopt(person, done.places);
 			const after = await tabOf(person, tab);
@@ -584,17 +607,27 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			if (row.session !== "" && !(await tabsOf(person)).some(({ session }) => session === row.session)) allowed.delete(row.session);
 			later(emptied(person));
 		};
-		/** From now on no agent does or learns anything there. What it was doing is ended before this answers. */
-		const taken = async (person: PersonId, tab: number, to: Partial<Row>): Promise<void> => {
-			await alter(person, tab, { who: "person", ...to });
-			withdraw(person, tab);
-			reads.delete(at(person, tab));
-			const now = runs.get(at(person, tab));
-			if (now === undefined) return;
-			now.stop.abort();
-			if (now.browser !== "") await (await kernel()).stop(now.browser, now.executor).catch(() => {});
-			// Its process is ended and its tab stays: another of that name would open one more.
-			await alter(person, tab, { executor: "" });
+		/**
+		 * From now on no agent does or learns anything there. What it was doing has ended before the tab is the person's; where
+		 * Kernel doesn't say so it stays the agent's, unless it is to go anyway (`goes`).
+		 */
+		const taken = async (person: PersonId, tab: number, to: Partial<Row>, goes = false): Promise<void> => {
+			const key = at(person, tab);
+			taking.add(key);
+			try {
+				const now = runs.get(key);
+				if (now !== undefined && now.browser !== "") {
+					const stopped = await kernel().then((service) => service.stop(now.browser, now.executor)).then(() => true, () => false);
+					if (!stopped && !goes) throw new Stop("off");
+				}
+				now?.stop.abort();
+				// Its process is ended and its tab stays: another of that name would open one more.
+				await alter(person, tab, { who: "person", ...to, ...(now === undefined ? {} : { executor: "" }) });
+				withdraw(person, tab);
+				reads.delete(key);
+			} finally {
+				taking.delete(key);
+			}
 		};
 		const fresh = async (person: PersonId, session: string, make: () => Promise<Partial<Row>>): Promise<Row> => inTurn(`${person} new`, async () => {
 			if ((await tabsOf(person)).length >= MOST) throw new Stop("full");
@@ -652,8 +685,8 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			status: self.derive([kept, logins], ([[row], some]) => ({ from: row !== undefined ? "person" as const : environment() !== "" ? "environment" as const : "none" as const, logins: some.length })),
-			browsers: self.queries(browsers, { map: ({ phase, kept, unsaved, front, wide, high, through }) => ({ phase, kept, unsaved, front, wide, high, through }), reads: ["phase", "kept", "unsaved", "front", "wide", "high", "through"] }, { of: ({ person }: { person: PersonId }) => query(Browsers).where((row) => eq(row.person, person)) }),
-			tabs: self.queries(tabs, { map: ({ tab, session, url, title, who, why, login, doing, words, moves, dialog }) => ({ tab, session, url, title, who, why, login, doing, words, moves, dialog }), reads: ["tab", "session", "url", "title", "who", "why", "login", "doing", "words", "moves", "dialog"] }, { of: ({ person }: { person: PersonId }) => query(Tabs).where((row) => eq(row.person, person)) }),
+			browsers: self.queries(browsers, { map: ({ phase, kept, unsaved, front, wide, high, through, bare }) => ({ phase, kept, unsaved, front, wide, high, through, bare }), reads: ["phase", "kept", "unsaved", "front", "wide", "high", "through", "bare"] }, { of: ({ person }: { person: PersonId }) => query(Browsers).where((row) => eq(row.person, person)) }),
+			tabs: self.queries(tabs, { map: ({ tab, session, url, title, who, why, login, doing, words, moves, work, turn, dialog }) => ({ tab, session, url, title, who, why, login, doing, words, moves, work, turn, dialog }), reads: ["tab", "session", "url", "title", "who", "why", "login", "doing", "words", "moves", "work", "turn", "dialog"] }, { of: ({ person }: { person: PersonId }) => query(Tabs).where((row) => eq(row.person, person)) }),
 			asks: self.queries(asks, { map: ({ ask, kind, session, tab, site, words, why, grave, until, kept }) => ({ ask, kind, session, tab, site, words, why, grave, until, kept }), reads: ["ask", "kind", "session", "tab", "site", "words", "why", "grave", "until", "kept"] }, { of: ({ person }: { person: PersonId }) => query(Asks).where((row) => eq(row.person, person)) }),
 			rules: self.queries(rules, { map: ({ site, rule }) => ({ site, rule }), reads: ["site", "rule"] }, { of: ({ person }: { person: PersonId }) => query(Rules).where((row) => eq(row.person, person)) }),
 			pasts: self.queries(pasts, { map: ({ at, session, site, what, words }) => ({ at, session, site, what, words }), reads: ["at", "session", "site", "what", "words"] }, { of: ({ person }: { person: PersonId }) => query(Pasts).where((row) => eq(row.person, person)).orderBy((row) => row.at, "desc") }),
@@ -716,6 +749,16 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			},
 
 			size: async ({ person, width, height }) => (await change(person, { width, height }), null),
+			resize: ({ person, width, height }) => forPerson(() => inTurn(`${person} browser`, async () => {
+				const now = await browserOf(person), id = now?.browser ?? "";
+				if (id === "") throw new Stop("gone");
+				if (now!.phase !== "open" || (await tabsOf(person)).some(({ doing }) => doing === "act")) throw no("not-now", "something is going on in it");
+				const service = await kernel();
+				await understood(person, id, false, service.resize(id, width, height));
+				await change(person, { wide: width, high: height });
+				await bares(person, service, id).catch(() => {});
+				return null;
+			})),
 			route: ({ person, to }) => forPerson(() => inTurn(`${person} browser`, async () => {
 				const service = await kernel(), before = await browserOf(person), host = to?.host.trim() ?? "", works = <T>(work: Promise<T>) => understood(person, before?.browser ?? "", false, work);
 				let id = "";
@@ -768,17 +811,26 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				await adopt(person, (await errand(person, { do: "places" })).places);
 				return null;
 			}),
-			view: ({ person, control }) => forPerson(async () => {
-				const id = (await browserOf(person))?.browser ?? "";
-				if (id === "") throw new Stop("gone");
-				const { url, until } = await understood(person, id, false, (await kernel()).view(id, control, VIEW));
+			view: ({ person, control, tab, turn }) => forPerson(async () => {
+				const right = async (): Promise<string> => {
+					const now = await browserOf(person), id = now?.browser ?? "";
+					if (id === "") throw new Stop("gone");
+					if (!control && tab === undefined) return id;
+					const row = await hers(person, tab ?? 0, control ? "person" : undefined);
+					if (now!.phase !== "open" || now!.front !== tab || (control || turn !== undefined) && row.turn !== turn) throw no("not-now", "something else is in the picture");
+					return id;
+				};
+				const id = await right(), { url, until } = await understood(person, id, false, (await kernel()).view(id, control, control ? DRIVES : VIEW));
+				// Whatever changed while Kernel was asked: then nobody gets to know it.
+				if ((await right()) !== id) throw no("not-now", "this is another browser");
+				pictures.set(person, Math.max(until, pictures.get(person) ?? 0));
 				return { url, until: epochOf(until) };
 			}),
 			take: ({ person, tab }) => forPerson(async () => {
 				await hers(person, tab);
 				await taken(person, tab, {});
 				await change(person, { unsaved: true });
-				return null;
+				return { turn: (await hers(person, tab)).turn };
 			}),
 			giveBack: ({ person, tab, note, keep }) => forPerson(async () => {
 				const row = await hers(person, tab);
@@ -815,7 +867,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			}),
 			shut: ({ person, tab }) => forPerson(async () => {
 				const row = await hers(person, tab);
-				await taken(person, tab, {});
+				await taken(person, tab, {}, true);
 				await shut({ ...row, executor: (await tabOf(person, tab))?.executor ?? "" });
 				return null;
 			}),
@@ -850,12 +902,12 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			quit: ({ person, keep }) => forPerson(async () => {
 				if (keep) await save(person).catch(() => { throw no("not-kept", "the sign-ins could not be kept"); });
-				for (const { tab } of await tabsOf(person)) await taken(person, tab, {});
+				for (const { tab } of await tabsOf(person)) await taken(person, tab, {}, true);
 				await closed(person);
 				return null;
 			}),
 			forgetLogins: ({ person }) => forPerson(async () => {
-				for (const { tab } of await tabsOf(person)) await taken(person, tab, {});
+				for (const { tab } of await tabsOf(person)) await taken(person, tab, {}, true);
 				await closed(person);
 				await understood(person, "", false, (await kernel()).forget(await profileOf(person)));
 				await change(person, { kept: false, unsaved: false });
@@ -944,8 +996,28 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					await remember(row, site, "press", words.join("、"));
 				}
 				// Told before they are done, so that the app shows them on their way and nobody waits for it.
+				const id = Math.max(Date.now(), row.work === "" ? 0 : (JSON.parse(row.work) as Work).id + 1), file = `/tmp/roam-${id}`, over = new AbortController();
+				const works = (now: Partial<Work>) => tx(async (tx) => {
+					const there = await tx.get(tabs, { person, tab }), was = there === undefined || there.work === "" ? undefined : (JSON.parse(there.work) as Work);
+					// Heard late, or after it was over.
+					if (there === undefined || was?.id === id && (was.state !== "running" || (now.done ?? was.done) < was.done)) return;
+					tx.update(tabs, { person, tab }, { work: JSON.stringify({ step: 0, done: 0, state: "running", ...(was?.id === id ? was : {}), ...now, id, at: Date.now() }) });
+				});
 				await alter(person, tab, { moves: JSON.stringify(moving(steps, facts, read.view)) });
-				return load(row, { site, steps: steps.map((step, at) => doing(step, facts[at])) }, ctx.abortSignal);
+				await works({});
+				// Heard beside the work, which waits for nobody.
+				const seen = (pictures.get(person) ?? 0) > Date.now();
+				if (seen) later(hears(person, file, over.signal, works));
+				try {
+					return await load(row, { site, steps: steps.map((step, at) => doing(step, facts[at])), ...(seen ? { tell: file } : {}) }, ctx.abortSignal, async ({ done, why, dialog, gone }) => {
+						over.abort();
+						await works({ step: Math.min(done, steps.length - 1), done, state: gone === true || why !== "" || dialog !== "" ? "failed" : "done", box: undefined });
+					});
+				} catch (error) {
+					over.abort();
+					await works({ state: error instanceof Stop && error.why === "taken" ? "cancelled" : "failed", box: undefined });
+					throw error;
+				}
 			})),
 			look: async ({ session, tab }) => {
 				let data = "";
@@ -992,7 +1064,8 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				// The session was stopped before anybody came: nobody waits for the person any more.
 				if (how === "silent") await tx(async (tx) => {
-					if ((await tx.get(tabs, { person, tab }))?.who === "waiting") tx.update(tabs, { person, tab }, { who: "agent", why: "", login: false });
+					const row = await tx.get(tabs, { person, tab });
+					if (row?.who === "waiting") tx.update(tabs, { person, tab }, { who: "agent", turn: row.turn + 1, why: "", login: false });
 				});
 				throw new Stop(how);
 			}),
@@ -1013,7 +1086,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					return some;
 				});
 				for (const row of all) {
-					await taken(row.person, row.tab, {});
+					await taken(row.person, row.tab, {}, true);
 					later(shut(row));
 				}
 				await tx(async (tx) => {

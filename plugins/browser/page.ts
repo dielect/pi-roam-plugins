@@ -35,6 +35,8 @@ export type Asked = {
 	hidden: string;
 	/** The tab a person sees, which stays in front. */
 	front: string;
+	/** The file beside the browser that is told how far the steps are: a line `[step, done, x, y, width, height]` each time. "": nobody wants to know. */
+	tell?: string;
 };
 export type Done = {
 	gone?: true;
@@ -242,6 +244,8 @@ const program = (asked: object, body: string) => `const args = ${JSON.stringify(
 export const working = (asked: Asked): string => program(asked, String.raw`
 const tab = args.target === "" ? page : await find(args.target), before = new Set(context.pages()), out = { done: 0, why: "", said: [], dialog: "", places: [] };
 if (tab === undefined) return { ...out, gone: true, places: await places() };
+const file = (args.tell ?? "") === "" ? undefined : process.getBuiltinModule("node:fs");
+const tell = (step, at) => { try { file?.appendFileSync(args.tell, JSON.stringify([step, out.done, ...(at ? [at.x, at.y, at.width, at.height].map(Math.round) : [0, 0, 0, 0])]) + "\n"); } catch {} };
 let stands;
 const box = new Promise((_, stop) => { stands = stop; });
 box.catch(() => {});
@@ -261,7 +265,7 @@ try {
 		if (net !== undefined) out.net = net;
 		await or(calm(tab, watched, 3000));
 	}
-	for (const step of args.steps ?? []) {
+	for (const [at, step] of (args.steps ?? []).entries()) {
 		if (Date.now() - began > 40000) { out.why = "late"; break; }
 		const part = step.ref === "" ? undefined : await or(partOf(tab, step.ref));
 		if (step.ref !== "") {
@@ -272,6 +276,7 @@ try {
 			// Always the same way, so that it is known beforehand where it comes to be (planned, below).
 			await or(soon(part.scrollIntoViewIfNeeded({ timeout: 1000 }), 1500));
 		}
+		if (file !== undefined) tell(at, part && await or(soon(part.boundingBox({ timeout: 300 }), 400)));
 		try {
 			if (step.do === "fill") await or(part.fill(step.text, time));
 			else if (step.do === "click") await or(part.click(time));
@@ -287,6 +292,7 @@ try {
 			break;
 		}
 		out.done += 1;
+		if (file !== undefined) tell(at);
 		if (step.do === "click" || step.do === "press" || step.do === "check" || step.do === "select") await or(calm(tab, watched, 1500));
 		if (siteOf(tab.url()) !== args.site) { if (out.done < args.steps.length) out.why = "left"; break; }
 	}
@@ -326,23 +332,27 @@ try {
 }
 `);
 
-/** Where a step is done, in the points of the picture; no width where that is nowhere. */
-export type Spot = { x: number; y: number; width: number; height: number };
+/** Where a step is done, in the points of the picture; no width where that is nowhere. `view`: the same as long as nothing scrolls. */
+export type Spot = { x: number; y: number; width: number; height: number; view: number };
 /** Where steps will be done, as far as the page as it was read tells: what is out of sight is scrolled into it first. */
 export function planned(steps: readonly { by: number; box?: Fact["box"] | undefined }[], [, high, top, tall]: Seen["view"]): Spot[] {
-	let now = top;
-	const to = (place: number) => void (now = Math.max(0, Math.min(place, tall - high)));
+	let now = top, view = 0;
+	const to = (place: number) => {
+		const next = Math.max(0, Math.min(place, tall - high));
+		if (Math.round(next) !== Math.round(now)) view += 1;
+		now = next;
+	};
 	return steps.map(({ by, box }) => {
 		if (box === undefined || box[2] === 0) {
 			to(now + by * high);
-			return { x: 0, y: 0, width: 0, height: 0 };
+			return { x: 0, y: 0, width: 0, height: 0, view };
 		}
 		const [x, from, width, height] = box, at = from + top, y = at - now;
 		// As Chrome does it: to the middle, or to the edge if some of it is seen already.
 		if (y + height <= 0 || y >= high) to(at - (high - height) / 2);
 		else if (y < 0) to(at);
 		else if (y + height > high) to(at + height - high);
-		return { x, y: Math.round(at - now), width, height };
+		return { x, y: Math.round(at - now), width, height, view };
 	});
 }
 
