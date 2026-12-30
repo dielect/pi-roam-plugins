@@ -1,14 +1,14 @@
 // The agents' tools for mini apps. Each definition is tried before it is kept, and what is wrong goes back in words.
-import { arr, bool, contribute, forbidden, type JsonObject, lit, map, nullable, obj, oneOf, opt, str, unknown, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, bool, contribute, forbidden, type JsonObject, lit, map, nullable, obj, oneOf, opt, str, union, unknown, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { chord, CodemodeSandbox, type ToolOutcome, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { againWhen, answered, defineTool, getThingWith, MAKER_NOTE, makeAsAgents, managedPart, thingHarness, WORKSPACE_FROM } from "@earendil-works/pi-roam/v1/worker/harness";
 import { checked, type Run } from "./check.ts";
 import { MiniAppsKind, NAMESPACE, SWITCHES } from "./contract.ts";
 import { given, reading, Refusal } from "./data.ts";
 import { miniapps } from "./plugin.ts";
-import { GUIDES } from "./guides.ts";
-import { DESCRIPTION, HELP, INSTRUCTIONS, MAKING } from "./instructions.ts";
-import { type Asked, type Data, AppId, type Links, LiveApp, MOST, Op, type PictureAbout } from "./live.ts";
+import { GUIDES, guide } from "./guides.ts";
+import { DESCRIPTION, HELP, INSTRUCTIONS, MAKING, NAMED } from "./instructions.ts";
+import { type Asked, type Data, AppId, FirstOp, type Links, LiveApp, MOST, Op, type PictureAbout } from "./live.ts";
 import { prepared } from "./pictures.ts";
 
 const about = (_args: object, outcome: ToolOutcome | undefined): JsonObject => {
@@ -16,7 +16,7 @@ const about = (_args: object, outcome: ToolOutcome | undefined): JsonObject => {
 	return answer !== null && typeof answer === "object" && !Array.isArray(answer) && typeof answer.app === "string" ? { app: answer.app } : {};
 };
 const onApp = ({ app }: { readonly app: AppId }): JsonObject => ({ app });
-const Source = str({ min: 1, max: MOST.source }), Ops = arr(Op, { max: MOST.perCall });
+const Source = str({ min: 1, max: MOST.source }), Ops = arr(Op, { max: MOST.perCall }), About = oneOf(...(Object.keys(GUIDES) as [string, ...string[]]));
 const Pictures = opt(map(nullable(str({ min: 1, max: 4096 }))));
 type Paths = Readonly<Record<string, string | null>>;
 const NOW = () => new Date().toISOString();
@@ -68,7 +68,7 @@ function gives(self: any): void {
 			name: "make",
 			direct: true,
 			description: `${DESCRIPTION}\n\nMakes a mini app in your session, or in a place (\`workspace\`, ${WORKSPACE_FROM}). Call it yourself rather than from a script: the person sees the mini app being drawn as you write it. Answers \`{ app, version }\`. ${MAKER_NOTE}\n\n${MAKING}`,
-			parameters: obj({ source: Source, ops: opt(Ops), pictures: Pictures, workspace: opt(WorkspaceId) }),
+			parameters: obj({ source: Source, ops: opt(arr(FirstOp, { max: MOST.perCall })), pictures: Pictures, workspace: opt(WorkspaceId) }),
 			structuredOutputSchema: obj({ app: AppId, version: unknown() }),
 			subject: about,
 			execute: async ({ workspace, source, ops = [], pictures = {} }, api, context) => {
@@ -88,11 +88,11 @@ function gives(self: any): void {
 		}),
 		defineTool({
 			name: "guide",
-			description: "How a mini app is written, with examples: with a layout, by its name, or from components. Read it before you make one. Answers `{ guide }`.",
-			parameters: obj({ about: oneOf(...(Object.keys(GUIDES) as [string, ...string[]])) }),
+			description: "How a mini app is written, with examples: with a layout, by its name, or from components. Read it before you make one, and all you need in one call: `{ about: [\"Console\", \"network\"] }`. Answers `{ guide }`.",
+			parameters: obj({ about: union([About, arr(About, { min: 1, max: 4 })]) }),
 			structuredOutputSchema: obj({ guide: str() }),
 			replay: "safe",
-			execute: async ({ about }) => answered({ guide: GUIDES[about]!.text }),
+			execute: async ({ about }) => answered({ guide: guide(typeof about === "string" ? [about] : about) }),
 		}),
 		defineTool({
 			name: "edit",
@@ -161,7 +161,7 @@ function gives(self: any): void {
 		const held = things.at(-1), off = held?.ref.granted.has("use") === true ? (held.ref as any).disabled.value as readonly string[] : undefined;
 		inEffect = held?.thing;
 		if (held === undefined || off === undefined) return {};
-		const namespace = { name: NAMESPACE, description: DESCRIPTION, instructions: INSTRUCTIONS }, ref = held.ref as any;
+		const namespace = { name: NAMESPACE, description: NAMED, instructions: INSTRUCTIONS }, ref = held.ref as any;
 		const guarded = (tool: any) => ({
 			...tool,
 			name: `${NAMESPACE}__${tool.name}`,

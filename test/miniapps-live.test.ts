@@ -5,8 +5,8 @@ import { CodemodeSandbox } from "@earendil-works/pi-roam/v1/worker";
 import { checked, type Run } from "../plugins/miniapps/check.ts";
 import { applied, joined, Refusal } from "../plugins/miniapps/data.ts";
 import { flaws, wide } from "../plugins/miniapps/design.ts";
-import { GUIDES, LAYOUTS } from "../plugins/miniapps/guides.ts";
-import { DESCRIPTION, INSTRUCTIONS, MAKING } from "../plugins/miniapps/instructions.ts";
+import { GUIDES, guide, LAYOUTS } from "../plugins/miniapps/guides.ts";
+import { DESCRIPTION, INSTRUCTIONS, MAKING, NAMED } from "../plugins/miniapps/instructions.ts";
 
 const sample = (name: string) => readFileSync(new URL(`miniapps/${name}.js`, import.meta.url), "utf8"), NONE = { rows: [], values: [] }, at = "2026-12-28T09:00:00+08:00";
 const refused = (what: RegExp) => (error: unknown) => error instanceof Refusal && (what.test(error.message) || (console.error(error.message), false));
@@ -25,8 +25,20 @@ test("what agents are shown as good passes", async () => {
 	}
 	for (const name of Object.keys(LAYOUTS)) assert.ok(GUIDES[name] !== undefined && MAKING.includes(`- ${name}: `), name);
 	// It goes with every request, whether a mini app is made or not: what it takes to write one is read when it is.
-	const always = [DESCRIPTION, MAKING, INSTRUCTIONS].join("").length;
-	assert.ok(always < 3500, `${always} letters`);
+	const always = [DESCRIPTION, MAKING, NAMED, INSTRUCTIONS].join("").length;
+	assert.ok(always < 3000, `${always} letters`);
+});
+
+test("several guides at once say what goes for all of them once", () => {
+	const both = guide(["Console", "network"]), once = (words: string) => both.split(words).length - 1;
+	assert.equal(once("A mini app is a script,"), 1);
+	assert.ok(both.includes(GUIDES.Console!.text) && both.includes(GUIDES.network!.text));
+});
+
+test("the first data a guide shows goes with its example", async () => {
+	const { text, examples } = GUIDES.Checklist!, ops = [...text.matchAll(/\{ op: "add".*?\} \}|\{ op: "add".*?fields: \{\} \}/g)].map(([one]) => new Function(`return ${one}`)());
+	assert.equal(ops.length, 4);
+	await checked(examples[0]!.source, {}, NONE, run, at, { ops });
 });
 
 test("the first data is tried with the mini app", async () => {

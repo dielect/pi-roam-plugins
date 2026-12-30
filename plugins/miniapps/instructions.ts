@@ -5,13 +5,16 @@ import { LAYOUTS } from "./guides.ts";
 export const DESCRIPTION =
 	"Mini apps (小应用, which people may also call cards): small native interfaces on the person's iPhone, to look at (key figures, a trend, a comparison, pictures) or to use (a to-do list, " +
 	"a calculator, a tracker, a form). Make one when something is easier to see than to read, or when the person wants something to use, " +
-	"change or come back to. They live in the conversation, and are no project with code of its own; for prose, code, steps or a single number, just write.";
+	"change or come back to. They live in the conversation, and are no project with code of its own; for an answer in prose, code, how something is done or a single number, just write.";
 
 const READ = "tools.shanhai__miniapps__miniapp__guide";
 
+/** What the tools that go on with one are listed as: the rest stands with the one that makes them. */
+export const NAMED = "Mini apps (小应用, cards) on the person's iPhone: how one is written, and reading, looking at and changing those that are there.";
+
 /** With the tool that makes them, as the model has that before it at all times. */
 export const MAKING = [
-	`**Read first how one is written**, in code mode: \`${READ}({ about })\`, with a layout's name or "components". Once in a conversation is enough for each; what is guessed does not run.`,
+	`**Read first how one is written**, in code mode: \`${READ}({ about })\`, with a layout's name or "components", or with several as an array. Once in a conversation is enough for each; what is guessed does not run.`,
 	"A layout is a whole page the phone draws, and looks better than what is put together from components: where what you have is of its kind, take it.",
 	[...Object.entries(LAYOUTS).map(([name, what]) => `- ${name}: ${what}`), "- components: everything else: figures, charts, tables, lists, forms, controls, pictures among them.", "- network, beside one of these: it reads something from the web by itself (weather, prices, a sensor), or switches something real (a light, a scene, music)."].join("\n"),
 ].join("\n\n");

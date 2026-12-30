@@ -110,6 +110,8 @@ export const Op = union([
 	obj({ op: lit("value"), name: Name, value: unknown() }),
 ]);
 export type Op = Static<typeof Op>;
+/** What a new one can begin with: there is nothing yet to change. */
+export const FirstOp = union([obj({ op: lit("add"), list: Name, id: RowId, fields: Fields }), obj({ op: lit("value"), name: Name, value: unknown() })]);
 export const Row = obj({ list: Name, id: RowId, at: int(), fields: Fields });
 export type Row = Static<typeof Row>;
 export const Value = obj({ name: Name, value: unknown() });
@@ -221,5 +223,5 @@ export type AppId = IdOf<typeof LiveApp>;
 export const AppId = str<AppId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "0.7.0";
+export const VERSION = "0.7.1";
 export const AboutApps = miniapps.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });

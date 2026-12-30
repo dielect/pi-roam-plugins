@@ -190,16 +190,16 @@ const NETWORK = `export default {
 
 /** The layouts, each a component that has the App to itself, and when to take it. */
 export const LAYOUTS: Readonly<Record<string, string>> = {
-	Notes: "图文笔记: two columns of photographs, each opening into a short text of its own, and a heart for those the person likes. For places, outfits, recipes, finds: when each thing has a good picture and a few sentences.",
-	Checklist: "逐项勾选: things to tick off one by one, or to pack into a bag that is drawn. For packing, shopping, chores, to-dos.",
-	Posters: "图片墙: a large picture on dark ground and rows of posters under it, each opening into what it is about. For films, games, books, dishes: many things to choose from, by theme.",
-	Journal: "杂志长文: one long text as a printed magazine, with a masthead, chapters and pictures in it. For an essay, a travel piece, an interview, a weekly.",
-	Story: "故事翻页: pictures over the whole screen, turned one by one, each with a line. For a trip day by day, a year in review, a set of facts to go through.",
-	Album: "收藏图鉴: cards with a picture on the front and what is to know on the back, to turn over and collect. For plants, coffee beans, words to learn.",
-	Breath: "单一主角: one exercise that goes by the clock, drawn as a moving ribbon of light. For breathing, a pause, a timer to concentrate.",
-	Console: "控制台: a machine with a dial, a display and up to four faders. It plays ambient sound by itself (rain, wind, waves, fire), or sets real things: volume, light, a fan.",
-	Track: "实时追踪: something on its way, on a map the phone draws, with what is left of the time. For a flight, a train, a delivery, a run.",
-	Slip: "即时计算: a paper slip with one large result, a keypad and the few values it follows from. For splitting a bill, a tip, a conversion, an estimate.",
+	Notes: "图文笔记: places, outfits, recipes, finds, each with a good picture and a few sentences; two columns, each opens.",
+	Checklist: "逐项勾选: things to tick off, or to pack into a drawn bag: packing, shopping, chores.",
+	Posters: "图片墙: many films, games, books or dishes to choose from by theme, as posters on dark ground.",
+	Journal: "杂志长文: a long text to sit down with, set as a printed magazine: an essay, a travel piece, a weekly. Only when something to read is what the person wants, not for an answer.",
+	Story: "故事翻页: full-screen pictures turned one by one, each with a line: a trip day by day, a year in review.",
+	Album: "收藏图鉴: cards to turn over and collect, a picture in front, what is to know behind: plants, coffee beans, words to learn.",
+	Breath: "单一主角: one exercise by the clock, as a ribbon of light: breathing, a pause, concentrating.",
+	Console: "控制台: a machine with a dial and up to four faders: plays rain, wind, waves, fire by itself, or sets real volume, light, a fan.",
+	Track: "实时追踪: something on its way on a map, and the time left: a flight, a train, a delivery.",
+	Slip: "即时计算: one large result from a few values typed on a keypad: splitting a bill, a tip, a conversion.",
 };
 
 type Guide = { readonly text: string; readonly examples: readonly { readonly source: string; readonly pictures: readonly string[] }[] };
@@ -211,7 +211,7 @@ const BASICS = [
 	"`data` is kept on the server and shared with you: `lists` of rows (each gets an `id`), and single `values`. Types: text, number, bool, date (\"2026-01-31\", or with \"T09:00\"); any may be null. `local` is this phone's alone and not kept: what is being typed, what is unfolded. In `view` everything is read only and lists are plain arrays; in actions a list has get(id), add(fields), delete(id), move(id, beforeId), all(). `now`, beside `lists`, `values` and `local`, is the time as text, \"2026-01-31T09:00:00+08:00\". There is no timer and no import. What it reads from the web by itself, or switches in the home, is in the guide \"network\"; it can't fetch in any other way.",
 	"`ask(text, data?)` in an action has you do something: the person confirms it, and it comes to you as their message. For what takes judgement, commands or files; what is only data, change right there.",
 	"Pictures are files of the session, a PNG, JPEG, WebP or GIF: `pictures: { id: path }` in make, edit, rewrite or change puts them into the mini app, `id: null` takes one out. The mini app has its own copy, so the file may go. A component names one by its id, and a row's own field may hold it. One from the web you download into a file first. What is written in a picture is too small to read: say it in words.",
-	"A mini app is tried before it is kept: empty, with data, with every control tapped, and for what won't fit a phone. What is wrong comes back in words, and nothing is kept: correct it and call again. Put the first data in `ops`, not in the script. Then look at it once, in a step of its own, with `tools.shanhai__miniapps__miniapp__look({ app })` in code mode: if the person has the iPhone app open you get a picture of how it looks there. Improve what is crowded, cut off or out of balance, once or twice, not more. What changes a mini app is in code mode, too, in the namespace `shanhai__miniapps__miniapp`: `edit` (exact replacements; its data stays, and a field keeps its type), `rewrite`, `change` (data and pictures: do that, too, when the person tells you something the mini app should have).",
+	"A mini app is tried before it is kept: empty, with data, with every control tapped, and for what won't fit a phone. What is wrong comes back in words, and nothing is kept: correct it and call again. Put the first data in `ops` of make, not in the script: `[{ op: \"add\", list: \"todos\", id: \"milk\", fields: { name: \"牛奶\", done: false } }, { op: \"value\", name: \"goal\", value: 8 }]`. Then look at it once, in a step of its own, with `tools.shanhai__miniapps__miniapp__look({ app })` in code mode: if the person has the iPhone app open you get a picture of how it looks there. Improve what is crowded, cut off or out of balance, once or twice, not more. What changes a mini app is in code mode, too, in the namespace `shanhai__miniapps__miniapp`: `edit` (exact replacements; its data stays, and a field keeps its type), `rewrite`, `change` (data and pictures: do that, too, when the person tells you something the mini app should have).",
 ].join("\n\n");
 
 const COMPONENTS = [
@@ -244,7 +244,7 @@ const COMPONENTS = [
 ].join("\n\n");
 
 /** `lines`: what there is to know of its component. */
-const layout = (source: string, pictures: readonly string[], ...lines: string[]): Guide => ({ text: [BASICS, js(source), points(...lines)].join("\n\n"), examples: [{ source, pictures }] });
+const layout = (source: string, pictures: readonly string[], ...lines: string[]): Guide => ({ text: [js(source), points(...lines)].join("\n\n"), examples: [{ source, pictures }] });
 
 const NET: Guide = { text: [
 	"A mini app reads from the web, and switches real things, through this server, once the person allowed each address in the app. You can't allow it, and you never see a secret. This goes with any layout, or with components: read about that, too.",
@@ -264,9 +264,9 @@ const NET: Guide = { text: [
 	),
 ].join("\n\n"), examples: [{ source: NETWORK, pictures: [] }] };
 
-/** By what they are about: a layout, or all that is put together. Each is all it takes. */
+/** By what they are about: a layout, or all that is put together. What goes for any of them is not in it. */
 export const GUIDES: Readonly<Record<string, Guide>> = {
-	components: { text: `${BASICS}\n\n${COMPONENTS}`, examples: [{ source: LOOK, pictures: [] }, { source: USE, pictures: [] }, { source: PICTURES, pictures: ["lake", "hill", "town"] }] },
+	components: { text: COMPONENTS, examples: [{ source: LOOK, pictures: [] }, { source: USE, pictures: [] }, { source: PICTURES, pictures: ["lake", "hill", "town"] }] },
 	Notes: layout(NOTES, ["yasaka", "alley", "matcha"],
 		"`Notes({ style?, like?, liked?, empty?, children })` stands alone in the App: the phone draws the title, the columns, the page of each note and the way to those liked. Add nothing for that.",
 		'`style`: "stroll" lets the pictures be as high as they are, "compact" is closer together, for food and things, "airy" leaves more room, for few and tall ones.',
@@ -275,6 +275,7 @@ export const GUIDES: Readonly<Record<string, Guide>> = {
 		"Four to twenty notes. The two best stand first: the conversation shows about four.",
 		"It lives from its pictures: get one for every note yourself, before you make it. Search the web and download them, or have them made if you can make pictures: photographs of what the note is about, in one mood, some upright and some wide, no logos and no text in them. A note without one shows the first letter of its title."),
 	Checklist: layout(CHECKLIST, [],
+		'What stands in it is data, so that the person can change it: give it to make in `ops`, or the bag is empty. For the example: `[{ op: "add", list: "things", id: "lamp", fields: { title: "营地灯", gear: "lamp" } }, { op: "add", list: "things", id: "stove", fields: { title: "便携炉", gear: "stove" } }, { op: "add", list: "things", id: "cards", fields: { title: "扑克牌", gear: null } }, { op: "add", list: "packed", id: "lamp", fields: {} }]`; the last one has the lamp packed already.',
 		"`Checklist({ style?, note?, check, done?, add?, remove?, move?, empty?, children })` stands alone in the App: the phone draws the title, how many are done, the bag, adding, putting in order and undoing. Add nothing for that.",
 		'`style`: "bag" for what is packed: things are dragged into a duffel bag, up to 12 of them, beyond that they are a list; "autumn" is the same in warm colours; "list" for everything else that is ticked off.',
 		"`check` names the action that gets an array of keys and whether they are done now: a person ticks several with one stroke. `done` are the keys of those that are, the latest last, as rows of a list of their own give them. `add` gets the words of a new one, `remove` a key, `move` (key, beforeKey?). Give all of them unless the list is not the person's to change.",
@@ -331,3 +332,5 @@ export const GUIDES: Readonly<Record<string, Guide>> = {
 		"`minutes` are the lengths to choose from, the first is what it begins with. `done` names the action that gets the minutes once it went to its end.",
 		'`style`: "tide" blue, "dawn" green and pale, "dusk" violet. It is no medical device: promise nothing.'),
 };
+/** All it takes for `names`, what goes for any of them once. */
+export const guide = (names: readonly string[]): string => [BASICS, ...[...new Set(names)].map((name) => (names.length > 1 ? `# ${name}\n\n` : "") + GUIDES[name]!.text)].join("\n\n");

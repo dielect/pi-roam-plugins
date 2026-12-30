@@ -1,5 +1,5 @@
 // Every mini app's versions, data and pictures, a row each. A call is one transaction: all of it, or nothing.
-import { and, arr, bool, type Caller, Caller as CallerOf, EpochMs, epochNow, eq, type FacetHost, int, invalid, json, map, method, obj, type PiRoamPrincipal, queries, query, str, type Tx, unknown } from "@earendil-works/pi-roam/v1";
+import { and, arr, bool, type Caller, Caller as CallerOf, EpochMs, epochNow, eq, evolveTable, type FacetHost, int, invalid, json, map, method, obj, type PiRoamPrincipal, queries, query, str, type Tx, unknown } from "@earendil-works/pi-roam/v1";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { applied, joined, type Now, Refusal } from "./data.ts";
 import { About, AppId, Asked, Call, type Command, Data, Definition, MOST, Net, Op, Picture, PictureAbout, Row, type Source, Value } from "./live.ts";
@@ -45,11 +45,15 @@ const Apps = miniapps.table("apps", {
 	columns: { app: AppId, version: int(), rev: int(), title: str(), icon: str(), source: str(), data: json(Data, { version: 1 }) },
 	key: ["app"],
 });
-const Versions = miniapps.table("versions", {
+// A table that was published is never changed where it stands: the server refuses to start on what it kept with the old one. What a
+// column holds is part of that, so a schema that grows gets another version here. The tests open what 0.6.0 kept.
+const VersionsV1 = miniapps.table("versions", {
 	version: 1,
-	columns: { app: AppId, version: int(), at: EpochMs, author: json(CallerOf, { version: 1 }), definition: json(Definition, { version: 1 }) },
+	columns: { app: AppId, version: int(), at: EpochMs, author: json(CallerOf, { version: 1 }), definition: json(obj({ source: str({ min: 1, max: 256 * 1024 }), title: str({ min: 1, max: 60 }), icon: str({ max: 60 }), data: Data }), { version: 1 }) },
 	key: ["app", "version"],
 });
+/** The second one came with the network, which none had before. */
+const Versions = evolveTable(VersionsV1, (t) => t.json("definition", json(Definition, { version: 2, migrate: (old) => old as Definition })));
 const Rows = miniapps.table("rows", { version: 1, columns: { app: AppId, list: str(), id: str(), at: int(), fields: json(unknown(), { version: 1 }) }, key: ["app", "list", "id"] });
 const Values = miniapps.table("values", { version: 1, columns: { app: AppId, name: str(), value: json(unknown(), { version: 1 }) }, key: ["app", "name"] });
 const Pictures = miniapps.table("pictures", { version: 1, columns: { app: AppId, id: str(), stamp: int(), type: str(), width: int(), height: int(), data: str() }, key: ["app", "id"] });
