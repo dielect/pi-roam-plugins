@@ -21,8 +21,8 @@ function inside([a = 0, b = 0, c = 0]: number[]): boolean {
  */
 export function blocked(url: string, own: readonly string[]): boolean {
 	if (!URL.canParse(url)) return true;
-	const { protocol, hostname, username, password } = new URL(url);
-	if ((protocol !== "http:" && protocol !== "https:") || username !== "" || password !== "") return true;
+	const { protocol, hostname } = new URL(url);
+	if (protocol !== "http:" && protocol !== "https:") return true;
 	const host = hostname.toLowerCase().replace(/\.$/, "");
 	if (own.some((one) => one.toLowerCase().replace(/:\d+$/, "") === host)) return true;
 	if (host.startsWith("[")) {

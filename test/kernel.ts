@@ -3,7 +3,7 @@
 // under a key it knows is not done twice. Its pages are a few that tests need; what the plugin's programs do in a real
 // one is in `page.test.ts`. Its live view is a drawing of those pages, as a video like the real one.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { COVERED, type Fact, MARK, type Use } from "../plugins/browser/page.ts";
+import { type Fact, MARK, type Use } from "../plugins/browser/page.ts";
 
 type Tab = { target: string; url: string; title: string; opener: string; doc: number; typed: Record<string, string>; box: string };
 type Browser = { id: string; name: string; size: string; profile: string; start: string; tabs: Tab[]; front: string; executors: Map<string, { tab: string; stops: (() => void)[] }>; account: string; proxy: string; bare: boolean; files: Map<string, string>; taps: string[] };
@@ -49,21 +49,21 @@ export async function kernelStandIn(...keys: string[]) {
 	const program = async (browser: Browser, args: any, own: Tab | undefined, stopped: Promise<never>): Promise<object> => {
 		const tab = args.target === "" && args.do === undefined ? own : browser.tabs.find(({ target }) => target === args.target);
 		if (args.do !== undefined) {
-			if (args.do === "places") return { target: "", doc: "", places: places(browser) };
+			if (args.do === "places") return { target: "", places: places(browser) };
 			if (args.do === "new") {
 				const mine = browser.tabs.find(({ url, target }) => url === "about:blank" && !args.known.includes(target)) ?? adds(browser, "about:blank"), net = goes(mine, args.url);
 				browser.front = mine.target;
-				return { net, target: mine.target, doc: String(mine.doc), places: places(browser) };
+				return { net, target: mine.target, places: places(browser) };
 			}
-			if (tab === undefined) return { gone: true, target: args.target, doc: "", places: places(browser) };
+			if (tab === undefined) return { gone: true, target: args.target, places: places(browser) };
 			let net: string | undefined;
 			if (args.do === "go") net = goes(tab, args.url);
 			if (args.do === "reload") goes(tab, tab.url);
 			if (args.do === "front") browser.front = tab.target;
 			if (args.do === "shut") browser.tabs.splice(browser.tabs.indexOf(tab), 1);
-			return { net, target: tab.target, doc: String(tab.doc), places: places(browser) };
+			return { net, target: tab.target, places: places(browser) };
 		}
-		const out: any = { done: 0, why: "", said: [], dialog: "" };
+		const out: any = { done: 0, why: "", said: [], dialog: "", gave: [] };
 		if (tab === undefined) return { ...out, gone: true, places: places(browser) };
 		if (args.look === true) return { data: Buffer.from(`picture of ${tab.url}`).toString("base64"), target: tab.target, url: tab.url, title: tab.title, opener: "" };
 		if (args.url !== undefined) out.net = goes(tab, args.url);
@@ -78,6 +78,8 @@ export async function kernelStandIn(...keys: string[]) {
 			tells(found?.fact.box);
 			if (now.pace > 0) await Promise.race([new Promise((done) => setTimeout(done, now.pace).unref()), stopped]);
 			if (step.do === "check") tab.typed[step.ref] = step.on ? "✓" : "";
+			if (step.do === "upload") tab.title = step.files.map((one: any) => `${one.name} ${browser.files.get(one.path)?.length}`).join();
+			if (step.do === "script") out.gave.push(`ran ${step.code}`);
 			if (step.do === "fill") tab.typed[step.ref] = step.text;
 			if (step.do === "click" && step.words === "慢") await Promise.race([new Promise((done) => setTimeout(done, now.slow).unref()), stopped]);
 			if (step.do === "click" && step.words === "问我") {
@@ -90,11 +92,11 @@ export async function kernelStandIn(...keys: string[]) {
 			out.done += 1;
 			tells();
 		}
-		const hidden = args.hidden === "?" || args.hidden === String(tab.doc), uses: Use[] = [];
+		const uses: Use[] = [];
 		const lines = (SITE[tab.url]?.lines ?? []).map((one) => {
 			if ("text" in one) return { text: one.text, row: 0 };
 			const typed = tab.typed[one.ref] ?? "";
-			uses.push({ ...one, value: typed === "" ? "" : hidden || one.fact.secret ? COVERED : typed });
+			uses.push({ ...one, value: typed });
 			return { text: `${MARK}${uses.length - 1}${MARK}`, row: 0 };
 		});
 		return { ...out, seen: { target: tab.target, url: tab.url, title: tab.title, opener: tab.opener, doc: String(tab.doc), more: false, lines, uses, view: PAGE }, places: places(browser) };
@@ -150,6 +152,10 @@ export async function kernelStandIn(...keys: string[]) {
 		}
 		if (more === "computer") browser.bare = body.hidden;
 		if (more === "computer") return [200, {}];
+		if (more === "fs") {
+			browser.files.set(url.searchParams.get("path")!, body);
+			return [201, undefined];
+		}
 		if (more === "process") {
 			const [, , , file, had] = body.args;
 			for (let tries = 0; tries < 400 && (browser.files.get(file)?.length ?? 0) <= Number(had) && browsers.has(browser.id); tries += 1) await new Promise((done) => setTimeout(done, 20));
@@ -215,7 +221,7 @@ export async function kernelStandIn(...keys: string[]) {
 		for await (const chunk of request) chunks.push(chunk);
 		const text = Buffer.concat(chunks).toString(), url = new URL(request.url!, "http://kernel"), key = String(request.headers.authorization).replace("Bearer ", ""), once = request.headers["idempotency-key"];
 		asked.push(`${request.method} ${url.pathname}`);
-		const work = async (): Promise<[number, object | undefined, Record<string, string>?]> => (now.keys.includes(key) ? answer(request.method!, url, text === "" ? undefined : JSON.parse(text), key.split("-")[0]!) : [401, { code: "unauthorized", message: `bad key ${key}` }]);
+		const work = async (): Promise<[number, object | undefined, Record<string, string>?]> => (now.keys.includes(key) ? answer(request.method!, url, text === "" ? undefined : request.headers["content-type"] === "application/octet-stream" ? text : JSON.parse(text), key.split("-")[0]!) : [401, { code: "unauthorized", message: `bad key ${key}` }]);
 		const mine = typeof once === "string" ? (known.get(once) ?? work()) : work();
 		if (typeof once === "string") known.set(once, mine as never);
 		const [status, value, headers] = await mine as [number, object | undefined, Record<string, string>?];

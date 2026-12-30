@@ -4,7 +4,7 @@ import { arr, bool, EpochMs, type IdOf, int, method, nul, num, obj, oneOf, opt, 
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { browser } from "./plugin.ts";
 
-export const VERSION = "0.3.1";
+export const VERSION = "0.4.0";
 export const SWITCHES = ["tabs", "open", "read", "act", "look", "handoff", "close"] as const;
 
 /** Whether agents may use a person's browser at all: one in Pi for every session, which a project or a session may override. */
@@ -179,29 +179,45 @@ export const Browser = browser.remote("browser", {
 /**
  * Why an agent does not get what it asked for. Of the person: `off` (no key, or Kernel can't be reached), `shared`,
  * `silent` (the session was stopped meanwhile), `person` (has the tab), `taken` (just took it), `waiting` (has not given it back yet). Of the page:
- * `stale` and `gone` (not what was read), `dialog`, `blocked`, `network`, `left` (another site now), `late`,
+ * `stale` and `gone` (not what was read), `dialog`, `blocked`, `network`, `late`,
  * `failed`. `full`: no more tabs or browsers. `unknown`: it may have been done.
  */
-export const Why = oneOf("", "off", "shared", "silent", "person", "taken", "waiting", "stale", "gone", "dialog", "blocked", "network", "left", "late", "failed", "full", "unknown");
+export const Why = oneOf("", "off", "shared", "silent", "person", "taken", "waiting", "stale", "gone", "dialog", "blocked", "network", "late", "failed", "full", "unknown");
 export type Why = Static<typeof Why>;
-/** `changes`: `text` is only what is new and what went since the answer before. `said`: what the page said in boxes meanwhile; `note`: what the person said as they gave it back; `done`: how many steps. */
-export const Answer = obj({ why: Why, tab: int(), rev: int(), url: str(), title: str(), text: str(), changes: bool(), part: int(), parts: int(), said: arr(str()), note: str(), done: int() });
+/** `changes`: `text` is only what is new and what went since the answer before. `said`: what the page said in boxes meanwhile; `note`: what the person said as they gave it back; `done`: how many steps; `gave`: what its scripts returned, and last what was wrong with the step that didn't work. */
+export const Answer = obj({ why: Why, tab: int(), rev: int(), url: str(), title: str(), text: str(), changes: bool(), part: int(), parts: int(), said: arr(str()), note: str(), done: int(), gave: arr(str()) });
 export type Answer = Static<typeof Answer>;
 
 /** The number of a thing, or the words on it: then an agent need not have seen its number. */
 const Ref = union([int({ min: 1, max: 100_000 }), str({ min: 1, max: 300 })]);
-export const StepAsked = union([
+/** A place in the points of the picture that `look` gives: for what has no number. */
+const At = { x: opt(num({ min: 0, max: 5000 })), y: opt(num({ min: 0, max: 5000 })) };
+const Named = { name: str({ min: 1, max: 200 }), type: opt(str({ max: 200 })) };
+const STEPS = [
 	obj({ do: oneOf("fill"), ref: Ref, text: str({ max: 20_000 }) }),
-	obj({ do: oneOf("click"), ref: Ref }),
+	obj({ do: oneOf("click"), ref: opt(Ref), ...At, times: opt(int({ min: 1, max: 3 })), right: opt(bool()) }),
+	obj({ do: oneOf("hover"), ref: opt(Ref), ...At }),
+	obj({ do: oneOf("drag"), ref: opt(Ref), ...At, to: opt(Ref), toX: opt(num({ min: 0, max: 5000 })), toY: opt(num({ min: 0, max: 5000 })) }),
+	/** Key by key, to whatever has the focus. */
+	obj({ do: oneOf("type"), text: str({ min: 1, max: 5000 }) }),
+	obj({ do: oneOf("go"), to: oneOf("back", "forward", "reload") }),
+	/** The body of an async function that runs in the page itself. */
+	obj({ do: oneOf("script"), code: str({ min: 1, max: 50_000 }) }),
 	obj({ do: oneOf("select"), ref: Ref, option: str({ max: 500 }) }),
 	obj({ do: oneOf("check"), ref: Ref, on: opt(bool()) }),
-	obj({ do: oneOf("press"), key: oneOf("Enter", "Tab", "Escape", "Space", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"), ref: opt(Ref) }),
+	/** A key by its name, also with others: `Enter`, `Control+a`. */
+	obj({ do: oneOf("press"), key: str({ min: 1, max: 40 }), ref: opt(Ref) }),
 	obj({ do: oneOf("scroll"), ref: opt(Ref), by: opt(num({ min: -10, max: 10 })) }),
-	obj({ do: oneOf("wait"), text: opt(str({ max: 500 })), seconds: opt(num({ min: 0, max: 15 })) }),
+	obj({ do: oneOf("wait"), text: opt(str({ max: 500 })), seconds: opt(num({ min: 0, max: 60 })) }),
 	/** To a box of the page that waits for a yes or no; alone, and with any `rev`. `text`: where it wants some. */
 	obj({ do: oneOf("answer"), yes: bool(), text: opt(str({ max: 2000 })) }),
-]);
+] as const;
+/** `ref`: the field for files, or the button that asks for them. `file`: as it was sent by `piece`. */
+export const StepAsked = union([...STEPS, obj({ do: oneOf("upload"), ref: Ref, files: arr(obj({ ...Named, file: str({ min: 1, max: 100 }) }), { min: 1, max: 10 }) })]);
 export type StepAsked = Static<typeof StepAsked>;
+/** The same as an agent writes it: with the files themselves, in base64. */
+export const StepWritten = union([...STEPS, obj({ do: oneOf("upload"), ref: Ref, files: arr(obj({ ...Named, data: str({ max: 40_000_000 }) }), { min: 1, max: 10 }) })]);
+export type StepWritten = Static<typeof StepWritten>;
 
 /** For a session's own agents, in the browser of the one person who writes there. */
 export const Tabs = browser.remote("tabs", {
@@ -213,10 +229,13 @@ export const Tabs = browser.remote("tabs", {
 		tabs: method(undefined, obj({ why: Why, tabs: arr(obj({ tab: int(), title: str(), url: str(), who: Who })) })),
 		open: method(obj({ url: str({ min: 1, max: 4000 }), tab: opt(int()) }), Answer),
 		read: method(obj({ tab: int(), part: opt(int({ min: 1 })), find: opt(str({ min: 1, max: 200 })) }), Answer),
-		act: method(obj({ tab: int(), rev: int(), steps: arr(StepAsked, { min: 1, max: 12 }) }), Answer),
+		act: method(obj({ tab: int(), rev: int(), steps: arr(StepAsked, { min: 1, max: 30 }) }), Answer),
+		/** Some more of a file, in base64: one message holds no more than a million. It is gone once a step took it, or after ten minutes. */
+		piece: method(obj({ file: str({ min: 1, max: 100 }), data: str({ max: 1_000_000 }) })),
 		look: method(obj({ tab: int() }), obj({ why: Why, data: str() })),
 		/** Waits until the person gives the tab back, ten minutes at most. */
 		handoff: method(obj({ tab: int(), why: str({ min: 1, max: 500 }), login: bool() }), Answer),
-		close: method(obj({ tab: int() }), obj({ why: Why })),
+		/** `keep`: keep the sign-ins first, for the next browser. */
+		close: method(obj({ tab: int(), keep: opt(bool()) }), obj({ why: Why })),
 	},
 });

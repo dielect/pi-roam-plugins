@@ -37,7 +37,7 @@ const pause = (ms: number, ends?: AbortSignal) => new Promise<void>((done, stop)
 	ends?.addEventListener("abort", () => (clearTimeout(clock), stop(ends.reason)), { once: true });
 });
 
-type Asks = { body?: object; ends?: AbortSignal | undefined; time?: number; key?: string; again?: boolean };
+type Asks = { body?: object; bytes?: Uint8Array; ends?: AbortSignal | undefined; time?: number; key?: string; again?: boolean };
 
 export class Kernel {
 	readonly #key: string;
@@ -50,14 +50,14 @@ export class Kernel {
 		return createHash("sha256").update(this.#key).digest("hex").slice(0, 16);
 	}
 	/** `again`: it does no harm to ask twice. */
-	async #ask(what: string, method: string, path: string, { body, ends, time = USUAL, key, again = false }: Asks = {}): Promise<{ value: any; headers: Headers }> {
+	async #ask(what: string, method: string, path: string, { body, bytes, ends, time = USUAL, key, again = false }: Asks = {}): Promise<{ value: any; headers: Headers }> {
 		const once = async () => {
 			const late = AbortSignal.timeout(time);
 			try {
 				const response = await fetch(this.#api + path, {
 					method,
-					headers: { authorization: `Bearer ${this.#key}`, ...(body === undefined ? {} : { "content-type": "application/json" }), ...(key === undefined ? {} : { "idempotency-key": key }) },
-					...(body === undefined ? {} : { body: JSON.stringify(body) }),
+					headers: { authorization: `Bearer ${this.#key}`, ...(bytes !== undefined ? { "content-type": "application/octet-stream" } : body === undefined ? {} : { "content-type": "application/json" }), ...(key === undefined ? {} : { "idempotency-key": key }) },
+					...(bytes !== undefined ? { body: bytes as BodyInit } : body === undefined ? {} : { body: JSON.stringify(body) }),
 					signal: ends === undefined ? late : AbortSignal.any([ends, late]),
 				});
 				return { response, text: await response.text() };
@@ -193,6 +193,10 @@ export class Kernel {
 		const waits = 'n=0; while [ $n -lt 160 ]; do [ "$(wc -c <"$1" 2>/dev/null || echo 0)" -gt "$2" ] && break; n=$((n+1)); sleep 0.05; done; cat "$1" 2>/dev/null';
 		const { value } = await this.#ask("hearing from a browser", "POST", `/browsers/${encodeURIComponent(id)}/process/exec`, { body: { command: "sh", args: ["-c", `${waits}; true`, "sh", file, String(had)], timeout_sec: 15 }, time: 20_000, ends });
 		return Buffer.from(String(value?.stdout_b64 ?? ""), "base64").toString();
+	}
+	/** Puts a file beside the browser. */
+	async put(id: string, file: string, bytes: Uint8Array): Promise<void> {
+		await this.#ask("sending a file to a browser", "PUT", `/browsers/${encodeURIComponent(id)}/fs/write_file?path=${encodeURIComponent(file)}`, { bytes, again: true, time: 90_000 });
 	}
 	/** Keeps the browser's sign-ins under `profile`. It starts the browser anew. */
 	async save(id: string, profile: string): Promise<void> {

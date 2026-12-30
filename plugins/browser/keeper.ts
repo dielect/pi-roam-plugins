@@ -23,7 +23,7 @@ const Browsers = browser.table("browsers", {
 	},
 	key: ["person"],
 });
-/** `moves`: as JSON, only while they are done; `work`, too: how far they are, "" before the first. `turn`: how often somebody else had it. `target`: Chrome's name of it, "" until it is there. `executor`: the process at Kernel that has it, "" for the one they share. `hidden`: the document a person typed in. */
+/** `moves`: as JSON, only while they are done; `work`, too: how far they are, "" before the first. `turn`: how often somebody else had it. `target`: Chrome's name of it, "" until it is there. `executor`: the process at Kernel that has it, "" for the one they share. `hidden`: nothing any more; without it this would be another table. */
 const Tabs = browser.table("tabs", {
 	version: 1,
 	columns: {
@@ -43,7 +43,7 @@ const seconds = (name: string, usual: number) => Number(process.env[name] ?? usu
 /** In ms: how long an agent waits for an answer, and for the person to do something; how long a question is kept after that; how long a yes given then is good. In s: a picture's address, and one that drives the browser, which nobody can take back. */
 const ASKS = seconds("BROWSER_ASKS", 600), WAITS = seconds("BROWSER_WAITS", 600), KEEPS = 7 * 24 * 3_600_000, VIEW = 600, DRIVES = 300;
 /** Kernel has eight processes with tabs of their own for each browser; and more would confuse everybody. */
-const MOST = 5, PASTS = 200;
+const MOST = 8, PASTS = 200;
 
 const P = { person: PersonId }, One = { ...P, tab: int() };
 const TabRow = obj({ tab: int(), session: str(), url: str(), title: str(), who: str<Who>(), why: str(), login: bool(), doing: oneOf("", "open", "read", "act", "look"), words: str(), moves: str(), work: str(), turn: int(), dialog: str() });
@@ -80,16 +80,17 @@ export const Keeper = browser.local("keeper", {
 		open: method(obj({ session: WorkspaceId, url: str(), tab: opt(int()) }), Answer),
 		read: method(obj({ session: WorkspaceId, tab: int(), part: opt(int()), find: opt(str()) }), Answer),
 		act: method(obj({ session: WorkspaceId, tab: int(), rev: int(), steps: arr(Step) }), Answer),
+		piece: method(obj({ session: WorkspaceId, file: str(), data: str() })),
 		look: method(obj({ session: WorkspaceId, tab: int() }), obj({ why: Why, data: str() })),
 		handoff: method(obj({ session: WorkspaceId, tab: int(), why: str(), login: bool() }), Answer),
-		drop: method(obj({ session: WorkspaceId, tab: int() }), obj({ why: Why })),
+		drop: method(obj({ session: WorkspaceId, tab: int(), keep: opt(bool()) }), obj({ why: Why })),
 		sessionGone: method(obj({ session: WorkspaceId })),
 		personsGone: method(obj({ persons: arr(PersonId) })),
 	},
 });
 
 const no = (code: string, message: string) => new PluginError(browser.id(code), `browser: ${message}`);
-const NONE: Answer = { why: "", tab: 0, rev: 0, url: "", title: "", text: "", changes: false, part: 1, parts: 1, said: [], note: "", done: 0 };
+const NONE: Answer = { why: "", tab: 0, rev: 0, url: "", title: "", text: "", changes: false, part: 1, parts: 1, said: [], note: "", done: 0, gave: [] };
 /** Why an agent's work ends here, with what it may see all the same. */
 class Stop extends Error {
 	readonly why: Why;
@@ -187,6 +188,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		});
 
 		// What only this process knows. After a restart a page is read again.
+		const files = new Map<string, string[]>();
 		const reads = new Map<string, Read>(), runs = new Map<string, { stop: AbortController; browser: string; executor: string }>();
 		const waiting = new Map<string, Set<(how: { note: string } | Why) => void>>(), questions = new Map<string, { person: PersonId; tell: (said: Said) => void }>();
 		/** Tabs that a person is just taking: nothing new begins there. And until when a person has a picture. */
@@ -390,7 +392,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 						for (const row of rows) {
 							const place = same.get(row.tab);
 							if (place === undefined) tx.delete(tabs, { person, tab: row.tab });
-							else tx.update(tabs, { person, tab: row.tab }, { target: place.target, url: place.url, title: place.title, executor: "", turn: row.turn + 1, rev: row.rev + 1, hidden: "", dialog: "" });
+							else tx.update(tabs, { person, tab: row.tab }, { target: place.target, url: place.url, title: place.title, executor: "", turn: row.turn + 1, rev: row.rev + 1, dialog: "" });
 						}
 					});
 					for (const { tab } of rows) {
@@ -479,7 +481,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				throw new Stop(now === undefined || id === "" ? "gone" : "taken");
 			}
 			try {
-				return await understood(person, id, acts, service.run(id, code, { executor: now.executor, seconds: 90, ends: stop.signal }));
+				return await understood(person, id, acts, service.run(id, code, { executor: now.executor, seconds: 150, ends: stop.signal }));
 			} catch (error) {
 				if (stop.signal.aborted || taking.has(key)) throw new Stop("taken");
 				throw error;
@@ -504,13 +506,13 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 		/** Works in an agent's tab, and tells what is there then: only of a site it may be on. */
-		const load = async (row: Row, what: Pick<Asked, "url" | "steps" | "site" | "tell" | "box">, ends?: AbortSignal, over?: (done: Done) => Promise<void>): Promise<Answer> => {
+		const load = async (row: Row, what: Pick<Asked, "url" | "steps" | "tell" | "box">, ends?: AbortSignal, over?: (done: Done) => Promise<void>): Promise<Answer> => {
 			const { person, session, tab } = row, key = at(person, tab), acts = what.steps !== undefined || what.box !== undefined;
 			const now = (await tabOf(person, tab)) ?? row, shown = (await browserOf(person))?.front ?? 0, there = shown === 0 ? undefined : await tabOf(person, shown);
 			// Until it is read again nothing that was read counts.
 			const before = reads.get(key)?.text;
 			reads.delete(key);
-			const done: Done = await run(now, working({ target: now.target, hidden: now.hidden, front: there?.target ?? "", ...what }), acts);
+			const done: Done = await run(now, working({ target: now.target, front: there?.target ?? "", ...what }), acts);
 			await over?.(done);
 			if (done.seen !== undefined) await alter(person, tab, { target: done.seen.target, url: done.seen.url, title: done.seen.title });
 			await adopt(person, done.places);
@@ -535,9 +537,9 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			if (there === undefined) later(front(person, last));
 			const text = written(seen, before), read: Read = { rev: last.rev + 1, text, parts: parted(text.lines), view: seen.view }, news = acts ? changed(before, text) : undefined;
 			reads.set(key, read);
-			await alter(person, tab, { rev: read.rev, hidden: last.hidden === "?" || seen.doc === last.hidden ? seen.doc : "" });
-			const why = ({ gone: "gone", left: "left", late: "late", timeout: "failed", failed: "failed" } as Record<string, Why>)[done.why] ?? "";
-			const answer = { ...told(last, read, 1), ...(news === undefined ? {} : { text: news, changes: true }), said: done.said, done: done.done };
+			await alter(person, tab, { rev: read.rev });
+			const why = ({ gone: "gone", late: "late", timeout: "failed", failed: "failed" } as Record<string, Why>)[done.why] ?? "";
+			const answer = { ...told(last, read, 1), ...(news === undefined ? {} : { text: news, changes: true }), said: done.said, done: done.done, gave: done.gave };
 			if (why !== "") throw new Stop(why, answer);
 			return answer;
 		};
@@ -789,12 +791,9 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				if (row.session === "" || row.who === "agent") throw no("not-now", "this tab was not taken from an agent");
 				const now = await errand(person, { do: "places" });
 				await adopt(person, now.places);
-				const { target } = await hers(person, tab);
-				// What the person typed there is not the agent's to read; it is, once there is another page.
-				const doc = (await errand(person, { do: "doc", target })).doc;
 				if (keep) await save(person).catch((error) => { throw error instanceof Stop && error.why === "gone" ? error : no("not-kept", "the sign-ins could not be kept"); });
-				const after = await hers(person, tab), hidden = keep ? (await errand(person, { do: "doc", target: after.target })).doc : doc;
-				await alter(person, tab, { who: "agent", why: "", login: false, dialog: "", hidden: hidden === "" ? "?" : hidden, rev: after.rev + 1 });
+				const after = await hers(person, tab);
+				await alter(person, tab, { who: "agent", why: "", login: false, dialog: "", rev: after.rev + 1 });
 				reads.delete(at(person, tab));
 				return { heard: wakes(person, tab, { note }) };
 			}),
@@ -803,8 +802,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				if (row.session !== "") throw no("not-now", "this tab is of a session already");
 				const writer = await whose(session).catch((error) => { throw error instanceof Stop && error.why === "shared" ? no("shared", "others write in this session, too") : error; });
 				if (writer !== person) throw no("shared", "this session is somebody else's");
-				const { doc } = await errand(person, { do: "doc", target: row.target });
-				await alter(person, tab, { session, who: "agent", hidden: doc === "" ? "?" : doc, rev: row.rev + 1 });
+				await alter(person, tab, { session, who: "agent", rev: row.rev + 1 });
 				return null;
 			}),
 			unshare: ({ person, tab }) => forPerson(async () => {
@@ -862,7 +860,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				await remember({ person, session }, site, "open", "");
 				if (tab !== undefined) return inTab(person, session, tab, "open", site, (row) => load(row, { url: to }, ctx.abortSignal));
 				for (let tries = 1; ; tries += 1) {
-					const row = await fresh(person, session, async () => ({ who: "agent", url: to, executor: `t${randomBytes(5).toString("hex")}` }));
+					const row = await fresh(person, session, async () => ({ who: "agent", url: to.replace(/\/\/[^/@]*@/, "//"), executor: `t${randomBytes(5).toString("hex")}` }));
 					try {
 						return await inTab(person, session, row.tab, "open", site, (now) => load(now, { url: to }, ctx.abortSignal));
 					} catch (error) {
@@ -900,11 +898,19 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				if (read === undefined || read.rev !== rev || row.rev !== rev) throw new Stop("stale", await load(row, {}, ctx.abortSignal));
 				const facts = steps.map((step) => ("ref" in step && step.ref !== undefined ? named(read.text.refs, step.ref) : undefined));
 				if (steps.some((step, at) => "ref" in step && step.ref !== undefined && facts[at] === undefined)) throw new Stop("gone", told(row, read, 1));
+				const onto = steps.map((step) => (step.do === "drag" && step.to !== undefined ? named(read.text.refs, step.to) : undefined));
+				if (steps.some((step, at) => step.do === "drag" && step.to !== undefined && onto[at] === undefined)) throw new Stop("gone", told(row, read, 1));
+				for (const step of steps) if (step.do === "upload") await Promise.all(step.files.map(async ({ file }) => {
+					const key = `${session} ${file}`, all = files.get(key), id = (await browserOf(person))?.browser ?? "";
+					if (all === undefined || id === "") throw new Stop("gone");
+					files.delete(key);
+					await understood(person, id, false, (await kernel()).put(id, placed(file), Buffer.from(all.join(""), "base64")));
+				}));
 				const site = siteOf(row.url), pressed: string[] = [];
 				let focus: Fact | undefined;
 				for (const [at, step] of steps.entries()) {
 					focus = facts[at]?.fact ?? focus;
-					if (step.do === "click" && focus?.kind === "button") pressed.push(focus.words);
+					if (step.do === "click" && step.ref !== undefined && focus?.kind === "button") pressed.push(focus.words);
 					else if (step.do === "press" && step.key === "Enter") pressed.push(focus?.kind === "field" ? focus.sends || "Enter" : focus?.words || "Enter");
 				}
 				// For the person to look up; nobody is asked.
@@ -927,7 +933,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				const seen = (pictures.get(person) ?? 0) > Date.now();
 				if (seen) later(hears(person, file, over.signal, works));
 				try {
-					return await load(row, { site, steps: steps.map((step, at) => doing(step, facts[at])), ...(seen ? { tell: file } : {}) }, ctx.abortSignal, async ({ done, why, dialog, gone }) => {
+					return await load(row, { steps: steps.map((step, at) => doing(step, facts[at], onto[at])), ...(seen ? { tell: file } : {}) }, ctx.abortSignal, async ({ done, why, dialog, gone }) => {
 						over.abort();
 						await works({ step: Math.min(done, steps.length - 1), done, state: gone === true || why !== "" || dialog !== "" ? "failed" : "done", box: undefined });
 					});
@@ -937,15 +943,23 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					throw error;
 				}
 			})),
+			piece: async ({ session, file, data }) => {
+				const key = `${session} ${file}`, had = files.get(key);
+				if (had !== undefined) had.push(data);
+				else {
+					files.set(key, [data]);
+					setTimeout(() => files.delete(key), 600_000).unref();
+				}
+				return null;
+			},
 			look: async ({ session, tab }) => {
 				let data = "";
 				const { why } = await forAgent(session, tab, (person) => inTab(person, session, tab, "look", "", async (row) => {
 					if (row.dialog !== "") throw new Stop("dialog");
 					const shown = (await browserOf(person))?.front ?? 0, there = shown === 0 ? undefined : await tabOf(person, shown);
-					const done = await run(row, looking({ target: row.target, hidden: row.hidden, front: there === undefined ? "" : there.who === "agent" || there.tab === tab ? there.target : "?" }), false);
+					const done = await run(row, looking({ target: row.target, front: there === undefined ? "" : there.who === "agent" || there.tab === tab ? there.target : "?" }), false);
 					if (done.gone === true) throw new Stop("gone");
 					if ((await tabOf(person, tab))?.who !== "agent") throw new Stop("taken");
-					if (siteOf(done.url) !== siteOf(row.url)) throw new Stop("stale");
 					data = done.data;
 					return NONE;
 				}));
@@ -984,12 +998,13 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				});
 				throw new Stop(how);
 			}),
-			drop: async ({ session, tab }) => {
+			drop: async ({ session, tab, keep }) => {
 				const { why } = await forAgent(session, tab, (person) => inTurn(at(person, tab), async () => {
 					const row = await tabOf(person, tab);
 					if (row === undefined || row.session !== session) throw new Stop("gone");
 					if (row.who !== "agent") throw new Stop("person");
-					await shut(row);
+					if (keep) await save(person);
+					await shut(await tabOf(person, tab) ?? row);
 					return NONE;
 				}));
 				return { why };
@@ -1067,18 +1082,35 @@ function named(refs: Text["refs"], ref: number | string): Found | undefined {
 }
 /** The same steps as a person is shown them. */
 function moving(steps: readonly OnPage[], found: readonly (Found | undefined)[], view: Seen["view"]): Move[] {
-	const spots = planned(steps.map((step, at) => ({ by: step.do === "scroll" ? (step.by ?? 1) : 0, box: found[at]?.fact.box })), view);
-	return steps.map((step, at) => ({
-		do: step.do, ...spots[at]!, words: (found[at]?.fact.words ?? "").slice(0, 100),
-		text: (step.do === "fill" ? (found[at]?.fact.secret === true ? "•".repeat(Math.min(12, step.text.length)) : step.text) : step.do === "select" ? step.option : step.do === "press" ? step.key : step.do === "wait" ? (step.text ?? "") : "").slice(0, 300),
-	}));
+	const spots = planned(steps.map((step, at) => ({ by: step.do === "scroll" ? (step.by ?? 1) : 0, box: found[at]?.fact.box ?? ("x" in step && step.x !== undefined && step.y !== undefined ? [step.x - 10, step.y - 10, 20, 20] : undefined) })), view);
+	return steps.map((step, at) => ({ do: SHOWN[step.do] ?? "wait", ...spots[at]!, words: (found[at]?.fact.words ?? "").slice(0, 100), text: typed(step, found[at]?.fact.secret === true).slice(0, 300) }));
+}
+/** Where a file that was sent is beside the browser. */
+const placed = (file: string) => `/tmp/roam-file-${createHash("sha256").update(file).digest("hex").slice(0, 24)}`;
+/** What the app has a hand for. */
+const SHOWN: Partial<Record<OnPage["do"], Move["do"]>> = { fill: "fill", type: "fill", click: "click", hover: "click", drag: "click", upload: "click", select: "select", check: "check", press: "press", scroll: "scroll" };
+function typed(step: OnPage, secret: boolean): string {
+	switch (step.do) {
+		case "fill": return secret ? "•".repeat(Math.min(12, step.text.length)) : step.text;
+		case "type": return step.text;
+		case "select": return step.option;
+		case "press": return step.key;
+		case "wait": return step.text ?? "";
+		default: return "";
+	}
 }
 /** A step as it is done: with what was read there, which is looked at once more before. */
-function doing(step: OnPage, found: Found | undefined): Doing {
+function doing(step: OnPage, found: Found | undefined, onto: Found | undefined): Doing {
 	const on = { ref: found?.ref ?? "", words: found?.fact.words ?? "" };
 	switch (step.do) {
 		case "fill": return { do: "fill", ...on, text: step.text };
-		case "click": return { do: "click", ...on };
+		case "click": return { do: "click", ...on, x: step.x, y: step.y, times: step.times ?? 1, right: step.right ?? false };
+		case "hover": return { do: "hover", ...on, x: step.x, y: step.y };
+		case "drag": return { do: "drag", ...on, x: step.x, y: step.y, to: onto?.ref ?? "", toX: step.toX, toY: step.toY };
+		case "type": return { do: "type", ...on, text: step.text };
+		case "upload": return { do: "upload", ...on, files: step.files.map(({ name, type, file }) => ({ name, type, path: placed(file) })) };
+		case "go": return { do: "go", ...on, to: step.to };
+		case "script": return { do: "script", ...on, code: step.code };
 		case "select": return { do: "select", ...on, option: step.option };
 		case "check": return { do: "check", ...on, on: step.on ?? true };
 		case "press": return { do: "press", ...on, key: step.key };

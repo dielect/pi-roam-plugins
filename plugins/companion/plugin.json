@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.companion",
-	"version": "0.7.6",
+	"version": "0.7.7",
 	"title": "Pi Roam for iPhone",
 	"description": "Cloud sandboxes at E2B as machines: made at their first use, asleep while nothing runs there, deleted with their session or by hand."
 }

@@ -76,6 +76,7 @@ export default defineFacet((host) => {
 			open: (asked, ctx) => keeper.open({ ...asked, ...mine }, ctx),
 			read: (asked, ctx) => keeper.read({ ...asked, ...mine }, ctx),
 			act: (asked, ctx) => keeper.act({ ...asked, ...mine }, ctx),
+			piece: (asked, ctx) => keeper.piece({ ...asked, ...mine }, ctx),
 			look: (asked, ctx) => keeper.look({ ...asked, ...mine }, ctx),
 			handoff: (asked, ctx) => keeper.handoff({ ...asked, ...mine }, ctx),
 			close: (asked, ctx) => keeper.drop({ ...asked, ...mine }, ctx),

@@ -57,8 +57,8 @@ async function world(body: (it: any) => Promise<void>, { key = KEY, asks = "20",
 }
 
 test("where nobody goes, and what a site is called", () => {
-	for (const url of ["http://localhost/", "http://127.0.0.1/", "http://2130706433/", "http://0x7f.1/", "http://192.168.1.1/", "http://169.254.169.254/", "http://[::1]/", "http://[::ffff:10.0.0.1]/", "http://[fd00::1]/", "http://nas/", "http://nas.local/", "file:///etc/passwd", "javascript:alert(1)", "https://me:pw@shop.example/", "https://roam.example.com/x", "https://ROAM.example.com:8443/", "nonsense"]) assert.equal(blocked(url, ["roam.example.com"]), true, url);
-	for (const url of [SHOP, "http://1.1.1.1/", "https://[2606:4700::1111]/", "https://测试.cn/"]) assert.equal(blocked(url, ["roam.example.com"]), false, url);
+	for (const url of ["http://localhost/", "http://127.0.0.1/", "http://2130706433/", "http://0x7f.1/", "http://192.168.1.1/", "http://169.254.169.254/", "http://[::1]/", "http://[::ffff:10.0.0.1]/", "http://[fd00::1]/", "http://nas/", "http://nas.local/", "file:///etc/passwd", "javascript:alert(1)", "https://roam.example.com/x", "https://ROAM.example.com:8443/", "nonsense"]) assert.equal(blocked(url, ["roam.example.com"]), true, url);
+	for (const url of [SHOP, "https://me:pw@shop.example/", "http://1.1.1.1/", "https://[2606:4700::1111]/", "https://测试.cn/"]) assert.equal(blocked(url, ["roam.example.com"]), false, url);
 	assert.equal(siteOf("https://www.shop.example/a"), "shop.example");
 });
 
@@ -268,13 +268,13 @@ test("whoever else writes there, none of it", TIME, () => world(async (it) => {
 	await assert.rejects(Promise.race([it.as(it.me, async (ctx: any) => (await ctx.get(Tabs, {})).tabs(ctx)), new Promise((_, stop) => setTimeout(() => stop(new Error("nobody answers")), 1500))]));
 }));
 
-test("two sessions at once open one browser; five tabs are enough", TIME, () => world(async (it) => {
+test("two sessions at once open one browser; eight tabs are enough", TIME, () => world(async (it) => {
 	const other = await it.make("另一个"), open = (at: string) => it.agent("open", { url: SHOP }, at);
-	const answers = await Promise.all([open(it.session), open(other), open(it.session), open(other), open(other)]);
-	assert.deepEqual(answers.map(({ why }) => why), ["", "", "", "", ""]);
+	const answers = await Promise.all([open(it.session), open(other), open(it.session), open(other), open(other), open(other), open(other), open(other)]);
+	assert.deepEqual(answers.map(({ why }) => why), Array(8).fill(""));
 	assert.equal(it.kernel.browsers.size, 1);
 	assert.equal((await open(other)).why, "full");
-	assert.equal((await it.now()).tabs.length, 5);
+	assert.equal((await it.now()).tabs.length, 8);
 	// Handed over in one, the other goes on.
 	await it.mine("take", { tab: answers[0].tab });
 	assert.equal((await it.agent("read", { tab: answers[1].tab }, other)).why, "");
@@ -300,6 +300,21 @@ test("a line that breaks: nothing is done twice, and what isn't known is said", 
 	await it.mine("quit", {});
 	it.kernel.now.full = true;
 	assert.equal((await it.agent("open", { url: SHOP })).why, "full");
+}));
+
+test("an agent keeps the sign-ins it made, runs scripts, and sees what the person typed", TIME, () => world(async (it) => {
+	const page = await it.goes(), act = (rev: number, ...steps: object[]) => it.agent("act", { tab: page.tab, rev, steps });
+	await it.mine("take", { tab: page.tab });
+	[...it.kernel.browsers.values()][0].tabs.find(({ url }: any) => url === SHOP).typed["x.搜索"] = "von Hand";
+	await it.mine("giveBack", { tab: page.tab });
+	const back = await it.agent("read", { tab: page.tab });
+	assert.match(back.text, /von Hand/);
+	const ran = await act(back.rev, { do: "script", code: "return 1" }, { do: "hover", x: 10, y: 20 }, { do: "type", text: "a" });
+	assert.deepEqual([ran.why, ran.done, ran.gave], ["", 3, ["ran return 1"]]);
+	assert.equal((await act(ran.rev, { do: "drag", ref: "搜索", to: "没有的" })).why, "gone");
+	assert.equal((await it.agent("close", { tab: page.tab, keep: true })).why, "");
+	await soon("the browser stays", () => it.kernel.browsers.size === 0);
+	assert.deepEqual([it.kernel.profiles.size, (await it.now()).kept, (await it.now()).asks], [1, true, []], "and nobody is asked");
 }));
 
 test("a box of the page is answered by the agent, or by who takes the tab", TIME, () => world(async (it) => {
@@ -364,9 +379,11 @@ test("a real session's agent gets the page as text, and what to do when it can't
 	assert.match(opened, /tab 1 · rev 1 · https:\/\/shop\.example\/ · 商店/);
 	assert.match(opened, /按钮/);
 	assert.match(await say("two"), /stale: The page isn't/);
+	assert.match(await say("three"), /a\.bin 1500000,b\.txt 2 · done/, "larger than one message may be");
 }, { script: [
 	callAnswer("codemode", { code: `return (await tools.${TOOL}open({ url: "${SHOP}" })).page;` }), "one",
 	callAnswer("codemode", { code: `return await tools.${TOOL}act({ tab: 1, rev: 99, steps: [{ do: "click", ref: 1 }] });` }), "two",
+	callAnswer("codemode", { code: `const { tab, rev } = await tools.${TOOL}read({ tab: 1 }); const now = await tools.${TOOL}act({ tab, rev, steps: [{ do: "upload", ref: "搜索", files: [{ name: "a.bin", data: "AAAA".repeat(500000) }, { name: "b.txt", data: "aGk=" }] }] }); return now.page.split("\\n")[1] + " · done";` }), "three",
 ] }));
 
 test("a browser that is open gets another size, and not under an agent's hands", TIME, () => world(async (it) => {

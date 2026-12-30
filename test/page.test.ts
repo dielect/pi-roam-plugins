@@ -14,6 +14,9 @@ const PAGES: Record<string, string> = {
 		<div style="cursor:pointer" onclick="this.textContent='点过了'">一个能点的块</div><p>共 2 件: "好"</p><a href="/two">下一页</a><a href="/pop" target="_blank">新窗口</a>
 		<button onclick="alert('存好了')">提醒</button><button onclick="document.title=confirm('真的吗')?'是':'否'">问我</button><button onclick="setTimeout(()=>{this.textContent='变了'},0)">会变</button>
 		<iframe srcdoc="<button>里面的按钮</button><input type=password value=geheim-2>"></iframe>`,
+	"/hand": `<meta http-equiv="content-security-policy" content="script-src 'unsafe-inline'"><title>手</title><style>button{width:90px;height:40px;user-select:none}</style><button id="a">甲</button><button id="b">乙</button><input id="words" aria-label="字"><label>选文件 <input type="file" id="one"></label>
+		<input type="file" id="two" multiple hidden><button onclick="two.click()">传</button><script>window.log=[];const says=(it)=>log.push(it);a.onmouseenter=()=>says("over");a.ondblclick=()=>says("double");a.oncontextmenu=()=>says("menu");b.onclick=()=>says("乙");a.onmousedown=()=>says("down");onmouseup=(it)=>says("up"+(it.target===b?"乙":""));
+		for(const it of [one,two])it.onchange=async()=>says((await Promise.all([...it.files].map(async(f)=>f.name+":"+await f.text()))).join())</script>`,
 	"/two": "<title>第二页</title><h1>第二页</h1>",
 	"/pop": "<title>弹出</title><h1>弹出</h1>",
 	"/long": `<title>长</title><p>开头</p><input aria-label="上面"><div style="height:1500px"></div><input aria-label="下面"><div style="height:200px"></div><input aria-label="再下面"><div style="height:1800px"></div><button>到底</button>`,
@@ -25,7 +28,7 @@ const web = createServer((request, response) => {
 });
 let chrome: any, context: any, page: any, home = "", site = "";
 const run = async (code: string): Promise<any> => JSON.parse(JSON.stringify(await new (Object.getPrototypeOf(async () => {}).constructor)("page", "context", "browser", code)(page, context, chrome)));
-const work = (asked: Partial<Asked>): Promise<Done> => run(working({ target: "", hidden: "", front: "", site, ...asked }));
+const work = (asked: Partial<Asked>): Promise<Done> => run(working({ target: "", front: "", ...asked }));
 const does = (asked: Chore): Promise<Chored> => run(chore(asked));
 
 const skip = AT === "" ? "no PLAYWRIGHT" : false;
@@ -53,15 +56,14 @@ const on = (done: Done, words: string, step: object): Step => {
 	return { ref: use.ref, words, ...step } as Step;
 };
 
-test("a page is read: what can be done, and dots where the page shows dots", { skip }, async () => {
+test("a page is read: what can be done, and what is in its fields", { skip }, async () => {
 	await fresh();
 	const done = await work({ url: home }), { lines, refs } = written(done.seen!), text = lines.join("\n"), fact = (words: string): Fact => [...refs.values()].find((one) => one.fact.words === words)!.fact;
 	assert.equal(done.net, undefined);
-	assert.doesNotMatch(JSON.stringify(done), /geheim/);
 	assert.match(text, /短信验证码 = "998877"/);
 	assert.match(text, /^# 我的订单/);
 	assert.match(text, /\[\d+ 输入框 搜索 = ""\]/);
-	assert.match(text, /\[\d+ 密码框 密码 = （有内容，不显示）\]/);
+	assert.match(text, /\[\d+ 密码框 密码 = "geheim-1"\]/);
 	assert.match(text, /排序 = "最新"，可选 最新\/最早/);
 	assert.match(text, /耳机 \| ¥99 \| \[\d+ 按钮 删除\]/);
 	assert.match(text, /里面的按钮/);
@@ -134,15 +136,32 @@ test("a box that asks waits for its answer, and a new window is told", { skip },
 	assert.equal((await work({ target, box: { yes: true, text: "" } })).seen!.title, "ja");
 });
 
-test("where a person typed, nothing of the fields is told, until there is another page", { skip }, async () => {
+test("whatever a hand can do, and a script", { skip }, async () => {
 	await fresh();
-	let now = await work({ url: home });
-	const { target, doc } = now.seen!;
-	now = await work({ target, steps: [on(now, "搜索", { do: "fill", text: "privat" })], hidden: doc });
-	assert.doesNotMatch(JSON.stringify(now.seen), /privat/);
-	assert.notEqual((await run(looking({ target, hidden: doc, front: "" }))).data, (await run(looking({ target, hidden: "", front: "" }))).data);
-	now = await work({ target, url: `${home}two`, hidden: doc });
-	assert.notEqual(now.seen!.doc, doc);
+	const first = await work({ url: `${home}hand` }), target = first.seen!.target;
+	const at = (words: string) => { const [x, y, wide, high] = first.seen!.uses.find(({ fact }) => fact.words === words)!.fact.box; return { x: x + wide / 2, y: y + high / 2 }; };
+	const step = (words: string, more: object) => on(first, words, more), nowhere = { ref: "", words: "" };
+	const does = async (...steps: object[]) => { const now = await work({ target, steps: steps as Step[] }); assert.deepEqual([now.why, now.done], ["", steps.length], JSON.stringify(now.gave)); return now; };
+	const log = async () => (await does({ do: "script", ...nowhere, code: "const all = window.log.join(' '); window.log = []; return all" })).gave[0];
+	await does(step("甲", { do: "hover" }));
+	assert.equal(await log(), "over");
+	await does(step("甲", { do: "click", times: 2, right: false }), step("甲", { do: "click", times: 1, right: true }), { do: "click", ...nowhere, ...at("乙"), times: 1, right: false });
+	assert.match((await log())!, /double.*menu.*乙/);
+	await does(step("甲", { do: "drag", to: step("乙", {}).ref }), { do: "drag", ...nowhere, ...at("甲"), to: "", toX: at("乙").x, toY: at("乙").y });
+	assert.match((await log())!, /down up乙.*down up乙/);
+	await does(step("字", { do: "click", times: 1, right: false }), { do: "type", ...nowhere, text: "abc" }, { do: "press", ...nowhere, key: "Shift+ArrowLeft" }, { do: "type", ...nowhere, text: "d" });
+	assert.equal(await page.locator("#words").inputValue(), "abd");
+	const { mkdtempSync, writeFileSync } = await import("node:fs"), folder = mkdtempSync("/tmp/roam-page-");
+	const file = (name: string) => { writeFileSync(`${folder}/${name}`, "你好"); return { name, type: "text/plain", path: `${folder}/${name}` }; };
+	await does(step("选文件", { do: "upload", files: [file("a.txt")] }), step("传", { do: "upload", files: [file("b.txt"), file("c.txt")] }));
+	assert.match((await log())!, /a\.txt:你好.*b\.txt:你好,c\.txt:你好/);
+	const wrong = await work({ target, steps: [{ do: "script", ...nowhere, code: "return nothing.there" }] });
+	assert.deepEqual([wrong.why, /nothing is not defined/.test(wrong.gave[0]!)], ["failed", true]);
+	// A page's rules for its own scripts don't count for this one, and other sites are as good as the first.
+	const other = await does({ do: "script", ...nowhere, code: "location.href = '/two'" }, { do: "wait", ...nowhere, text: "第二页", seconds: 5 });
+	assert.equal(other.seen!.title, "第二页");
+	assert.equal((await does({ do: "go", ...nowhere, to: "back" })).seen!.title, "手");
+	assert.deepEqual((await does({ do: "script", ...nowhere, code: "return { got: await fetch('/found').then((it) => it.status) }" })).gave, ['{"got":200}']);
 });
 
 test("what is no page, and what is there no more", { skip }, async () => {
