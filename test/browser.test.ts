@@ -176,10 +176,48 @@ test("no is no, silence too; a site for good; hands free, but not for what is gr
 	assert.equal((await it.agent("open", { url: SHOP, why: "" })).why, "denied");
 }));
 
-test("silence is a no", TIME, () => world(async (it) => {
-	assert.equal((await it.agent("open", { url: SHOP, why: "" })).why, "silent");
-	assert.deepEqual((await it.now()).asks, []);
-}, { asks: "0.3" }));
+test("a question nobody answers is kept, and a yes that comes late is for just that", TIME, () => world(async (it) => {
+	const kept = () => soon("it isn't kept", async () => (await it.now()).asks.find((one: any) => one.kept)), only = async () => (await it.now()).asks.length;
+	const open = () => it.agent("open", { url: SHOP, why: "买耳机" });
+	assert.equal((await open()).why, "silent");
+	assert.equal((await open()).why, "silent");
+	const site = await kept();
+	assert.deepEqual([await only(), site.kind, site.site, site.why, it.kernel.browsers.size], [1, "site", "shop.example", "买耳机", 0], "asked twice, there once, and no browser costs anything");
+	assert.deepEqual(await it.mine("answer", { ask: site.ask, said: "once" }), { heard: false }, "the app has to say it");
+	const page = await open(), press = (words: string, rev = page.rev) => it.agent("act", { tab: page.tab, rev, steps: [{ do: "click", ref: words }] });
+	assert.deepEqual([page.why, await only()], ["", 0]);
+	// What is grave: a yes is for these steps on this page, and once.
+	assert.equal((await press("提交订单")).why, "silent");
+	const order = await kept();
+	assert.deepEqual([order.kind, order.grave, order.words], ["press", true, ["提交订单"]]);
+	await it.mine("answer", { ask: order.ask, said: "once" });
+	assert.equal((await press("查询")).why, "silent", "it is for nothing else");
+	assert.deepEqual(await it.mine("answer", { ask: (await kept()).ask, said: "no" }), { heard: true }, "nothing to go on with");
+	const again = await it.agent("read", { tab: page.tab });
+	assert.equal((await press("提交订单", again.rev)).title, "下单了", "read again, it is the same page");
+	const back = await it.agent("open", { url: SHOP, why: "", tab: page.tab });
+	assert.equal((await press("提交订单", back.rev)).why, "silent", "once");
+	// It goes with its tab; one of an agent that was stopped isn't kept at all.
+	await it.mine("take", { tab: page.tab });
+	await soon("it stays without its tab", async () => (await only()) === 0);
+	const stop = new AbortController(), stopped = it.agent("open", { url: "https://other.example/", why: "" }, it.session, stop.signal).catch(() => {});
+	await soon("nobody asks", async () => (await only()) === 1);
+	stop.abort();
+	await stopped;
+	await soon("it is kept", async () => (await only()) === 0);
+}, { asks: "0.4" }));
+
+test("a sign-in waits with its question, asleep", TIME, () => world(async (it) => {
+	const page = await it.goes();
+	await it.mine("take", { tab: page.tab });
+	await it.mine("giveBack", { tab: page.tab });
+	await it.agent("close", { tab: page.tab });
+	const ask = await soon("it isn't kept", async () => (await it.now()).asks.find((one: any) => one.kept));
+	assert.deepEqual([ask.kind, it.kernel.browsers.size, it.kernel.profiles.size], ["logins", 1, 0]);
+	await it.mine("answer", { ask: ask.ask, said: "once" });
+	await soon("it stays", () => it.kernel.browsers.size === 0);
+	assert.deepEqual([it.kernel.profiles.size, (await it.now()).asks], [1, []]);
+}, { asks: "0.6" }));
 
 test("a page that goes elsewhere is not told before the person allows it", TIME, () => world(async (it) => {
 	for (const [url, kind] of [["https://sneaky.example/", "blocked"], ["https://jump.example/", "denied"]] as const) {

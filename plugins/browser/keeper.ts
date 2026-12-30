@@ -1,7 +1,7 @@
 // What the server alone knows of everybody's browser: the account's key, whose tab is whose, what is allowed, and what waits
 // for a person. The app only shows it. A browser costs money while it is awake, so one that nobody needs is closed.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, arr, bool, type Context, type Ctx, EpochMs, epochOf, eq, type FacetHost, int, method, nul, num, obj, oneOf, opt, PersonId, type PiRoamPrincipal, PluginError, queries, query, str, ThingId, union, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { and, arr, bool, type Context, type Ctx, EpochMs, epochOf, eq, type FacetHost, int, method, not, nul, num, obj, oneOf, opt, PersonId, type PiRoamPrincipal, PluginError, queries, query, str, ThingId, union, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { callerKey, Http, OneThing, RolePersons, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { Account, Answer, type Ask, type Move, Said, type StepAsked, StepAsked as Step, Why, type Who } from "./contract.ts";
@@ -33,9 +33,10 @@ const Tabs = browser.table("tabs", {
 	key: ["person", "tab"],
 });
 const Rules = browser.table("rules", { version: 1, columns: { person: PersonId, site: str(), rule: str<"always" | "never">() }, key: ["person", "site"] });
+/** `kept`: nobody waits for the answer any more, and it is still wanted. `key`: what exactly it is about, so that the same is not asked twice. */
 const Asks = browser.table("asks", {
 	version: 1,
-	columns: { ask: str(), person: PersonId, kind: str<Ask["kind"]>(), session: str(), tab: int(), site: str(), words: str(), why: str(), grave: bool(), until: int() },
+	columns: { ask: str(), person: PersonId, kind: str<Ask["kind"]>(), session: str(), tab: int(), site: str(), words: str(), why: str(), grave: bool(), until: int(), kept: bool(), key: str() },
 	key: ["ask"],
 });
 const Pasts = browser.table("pasts", { version: 1, columns: { id: str(), person: PersonId, at: int(), session: str(), site: str(), what: str<"open" | "press">(), words: str() }, key: ["id"] });
@@ -44,8 +45,8 @@ const Spent = browser.table("spent", { version: 1, columns: { month: str(), micr
 const SLOT = "one";
 
 const seconds = (name: string, usual: number) => Number(process.env[name] ?? usual) * 1000;
-/** In ms: how long a question stands; how long an agent waits for the person; how long a picture's address is good. */
-const ASKS = seconds("BROWSER_ASKS", 60), WAITS = seconds("BROWSER_WAITS", 600), VIEW = 600;
+/** In ms: how long an agent waits for an answer, and for the person to do something; how long a question is kept after that; how long a yes given then is good. In s: a picture's address. */
+const ASKS = seconds("BROWSER_ASKS", 600), WAITS = seconds("BROWSER_WAITS", 600), KEEPS = 7 * 24 * 3_600_000, GRANTS = 3_600_000, VIEW = 600;
 /** Kernel has eight processes with tabs of their own for each browser; and more would confuse everybody. */
 const MOST = 5, PASTS = 200;
 
@@ -58,7 +59,7 @@ export const Keeper = browser.local("keeper", {
 		status: obj({ from: oneOf("none", "person", "environment"), logins: int({ min: 0 }) }),
 		browsers: queries(obj({ phase: oneOf("none", "opening", "open", "saving"), kept: bool(), unsaved: bool(), front: int(), wide: int(), high: int(), through: str() }), { of: obj(P) }),
 		tabs: queries(TabRow, { of: obj(P) }),
-		asks: queries(obj({ ask: str(), kind: oneOf("site", "press", "logins"), session: str(), tab: int(), site: str(), words: str(), why: str(), grave: bool(), until: int() }), { of: obj(P) }),
+		asks: queries(obj({ ask: str(), kind: oneOf("site", "press", "logins"), session: str(), tab: int(), site: str(), words: str(), why: str(), grave: bool(), until: int(), kept: bool() }), { of: obj(P) }),
 		rules: queries(obj({ site: str(), rule: oneOf("always", "never") }), { of: obj(P) }),
 		pasts: queries(obj({ at: int(), session: str(), site: str(), what: oneOf("open", "press"), words: str() }), { of: obj(P) }),
 		check: method(undefined, oneOf("none", "works", "refused", "unreachable")),
@@ -76,7 +77,7 @@ export const Keeper = browser.local("keeper", {
 		share: method(obj({ ...One, session: WorkspaceId })),
 		unshare: method(obj(One)),
 		shut: method(obj(One)),
-		answer: method(obj({ ...P, ask: str(), said: Said })),
+		answer: method(obj({ ...P, ask: str(), said: Said }), obj({ heard: bool() })),
 		quit: method(obj({ ...P, keep: bool() })),
 		forgetLogins: method(obj(P)),
 		rule: method(obj({ ...P, site: str(), rule: union([oneOf("always", "never"), nul()]) })),
@@ -188,11 +189,11 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 
 		// What only this process knows. After a restart a page is read again, and what was allowed for a while is asked again.
 		const reads = new Map<string, Read>(), runs = new Map<string, { stop: AbortController; browser: string; executor: string }>();
-		const allowed = new Map<string, { once: Set<string>; free: Set<string> }>();
+		const allowed = new Map<string, { once: Set<string>; free: Set<string>; grants: Map<string, number> }>();
 		const waiting = new Map<string, Set<(how: { note: string } | Why) => void>>(), questions = new Map<string, { person: PersonId; tab: number; kind: Ask["kind"]; grave: boolean; tell: (said: Said | "silent" | "taken") => void }>();
 		const at = (person: string, tab: number) => `${person} ${tab}`;
 		const mayBe = (session: string) => {
-			const there = allowed.get(session) ?? { once: new Set<string>(), free: new Set<string>() };
+			const there = allowed.get(session) ?? { once: new Set<string>(), free: new Set<string>(), grants: new Map<string, number>() };
 			allowed.set(session, there);
 			return there;
 		};
@@ -204,6 +205,8 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		};
 		const withdraw = (person: string, tab?: number) => {
 			for (const one of questions.values()) if (one.person === person && (tab === undefined || one.tab === tab)) one.tell("taken");
+			// A site can still be allowed without the tab, or the browser.
+			later(tx(async (tx) => void tx.deleteWhere(asks, (row) => and(eq(row.person, person as PersonId), eq(row.kept, true), not(eq(row.kind, "site")), ...(tab === undefined ? [] : [eq(row.tab, tab)])))));
 		};
 
 		// While the sign-ins are kept the browser starts anew: nothing goes on then, and nothing begins.
@@ -310,7 +313,12 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		const emptied = async (person: PersonId): Promise<void> => {
 			const now = await browserOf(person);
 			if (now === undefined || now.browser === "" || (await tabsOf(person)).length > 0) return;
-			if (now.unsaved && (await asked({ person, kind: "logins", session: "", tab: 0, site: "", words: [], why: "", grave: false })) === "once") await save(person).catch(() => {});
+			if (now.unsaved) {
+				const said = await asked({ person, kind: "logins", session: "", tab: 0, site: "", words: [], why: "", grave: false, key: "" });
+				// It waits with the question: asleep it costs nothing, and the sign-in is still there.
+				if (said === "silent") return;
+				if (said === "once") await save(person).catch(() => {});
+			}
 			if ((await tabsOf(person)).length === 0) await closed(person);
 		};
 
@@ -404,23 +412,42 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		};
 
 		/** Asks the person, on their phone; nobody else's word counts, an agent's least of all. */
-		const asked = async (what: Omit<Ask, "ask" | "until"> & { person: PersonId }, ends?: AbortSignal): Promise<Said | "silent" | "taken"> => {
-			const ask = randomUUID(), until = Date.now() + ASKS, { words, ...rest } = what;
-			let clock: ReturnType<typeof setTimeout> | undefined, gone = () => {};
-			const answer = new Promise<Said | "silent" | "taken">((tell) => {
-				questions.set(ask, { person: what.person, tab: what.tab, kind: what.kind, grave: what.grave, tell });
-				clock = setTimeout(() => tell("silent"), ASKS);
-				gone = () => tell("silent");
-				ends?.addEventListener("abort", gone, { once: true });
+		const asked = async (what: Omit<Ask, "ask" | "until" | "kept"> & { person: PersonId; key: string }, ends?: AbortSignal): Promise<Said | "silent" | "taken"> => {
+			const { words, ...rest } = what, until = Date.now() + ASKS;
+			// Asked before, when nobody was there: the same question again, and not a second one.
+			const ask = await tx(async (tx) => {
+				let same: string | undefined;
+				for await (const row of tx.rows(asks, query(Asks).where((row) => and(eq(row.person, what.person), eq(row.kept, true))))) {
+					if (row.kind === what.kind && row.session === what.session && row.site === what.site && row.key === what.key) same = row.ask;
+					else if (row.until < Date.now()) tx.delete(asks, { ask: row.ask });
+				}
+				const id = same ?? randomUUID();
+				if (same !== undefined) tx.delete(asks, { ask: id });
+				tx.put(asks, { ask: id, ...rest, words: JSON.stringify(words), until, kept: false });
+				return id;
 			});
+			let clock: ReturnType<typeof setTimeout> | undefined, gone = () => {}, how: Said | "silent" | "taken" = "silent";
 			try {
-				await tx(async (tx) => void tx.put(asks, { ask, ...rest, words: JSON.stringify(words), until }));
-				return ends?.aborted === true ? "silent" : await answer;
+				how = await new Promise<Said | "silent" | "taken">((resolve) => {
+					// Whoever answers from here on finds nobody waiting.
+					const tell = (said: Said | "silent" | "taken") => (questions.delete(ask), resolve(said));
+					questions.set(ask, { person: what.person, tab: what.tab, kind: what.kind, grave: what.grave, tell });
+					clock = setTimeout(() => tell("silent"), ASKS);
+					gone = () => tell("silent");
+					if (ends?.aborted === true) gone();
+					ends?.addEventListener("abort", gone, { once: true });
+				});
+				return how;
 			} finally {
 				clearTimeout(clock);
 				ends?.removeEventListener("abort", gone);
-				questions.delete(ask);
-				await tx(async (tx) => void tx.delete(asks, { ask }));
+				await tx(async (tx) => {
+					if ((await tx.get(asks, { ask })) === undefined) return;
+					// Stopped by the person: they don't want it any more.
+					if (how !== "silent" || ends?.aborted === true) tx.delete(asks, { ask });
+					// The page of a site that wasn't allowed is left, so its question hangs on no tab.
+					else tx.update(asks, { ask }, { kept: true, until: Date.now() + KEEPS, ...(what.kind === "site" ? { tab: 0 } : {}) });
+				});
 			}
 		};
 		const said = (answer: Said | "silent" | "taken") => {
@@ -434,7 +461,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			const site = siteOf(url), rule = (await tx((tx) => tx.get(rules, { person, site })))?.rule;
 			if (rule === "never") throw new Stop("denied");
 			if (rule === "always" || mayBe(session).once.has(site)) return;
-			const answer = await asked({ person, kind: "site", session, tab, site, words: [], why: why.slice(0, 300), grave: false }, ends);
+			const answer = await asked({ person, kind: "site", session, tab, site, words: [], why: why.slice(0, 300), grave: false, key: "" }, ends);
 			if (answer === "always" || answer === "never") await tx(async (tx) => void tx.put(rules, { person, site, rule: answer }));
 			said(answer);
 			mayBe(session).once.add(site);
@@ -572,6 +599,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 		const fresh = async (person: PersonId, session: string, make: () => Promise<Partial<Row>>): Promise<Row> => inTurn(`${person} new`, async () => {
 			if ((await tabsOf(person)).length >= MOST) throw new Stop("full");
 			await opened(person);
+			await tx(async (tx) => void tx.deleteWhere(asks, (row) => and(eq(row.person, person), eq(row.kept, true), eq(row.kind, "logins"))));
 			const row = await putTab(person, { session, ...(await make()) });
 			return row;
 		});
@@ -604,7 +632,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			if (row !== undefined) await secrets.keepOnly({ thing: row.thing, tokens: [row.token] }, ctx);
 			// Whoever asked, waited or worked stopped with the server before.
 			await tx(async (tx) => {
-				tx.deleteWhere(asks, () => and());
+				tx.deleteWhere(asks, (row) => eq(row.kept, false));
 				const some: Row[] = [], all: Own[] = [];
 				for await (const row of tx.rows(tabs, query(Tabs))) some.push(row as Row);
 				for await (const row of tx.rows(browsers, query(Browsers))) all.push(row as Own);
@@ -626,7 +654,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 			status: self.derive([kept, logins], ([[row], some]) => ({ from: row !== undefined ? "person" as const : environment() !== "" ? "environment" as const : "none" as const, logins: some.length })),
 			browsers: self.queries(browsers, { map: ({ phase, kept, unsaved, front, wide, high, through }) => ({ phase, kept, unsaved, front, wide, high, through }), reads: ["phase", "kept", "unsaved", "front", "wide", "high", "through"] }, { of: ({ person }: { person: PersonId }) => query(Browsers).where((row) => eq(row.person, person)) }),
 			tabs: self.queries(tabs, { map: ({ tab, session, url, title, who, why, login, doing, words, moves, dialog }) => ({ tab, session, url, title, who, why, login, doing, words, moves, dialog }), reads: ["tab", "session", "url", "title", "who", "why", "login", "doing", "words", "moves", "dialog"] }, { of: ({ person }: { person: PersonId }) => query(Tabs).where((row) => eq(row.person, person)) }),
-			asks: self.queries(asks, { map: ({ ask, kind, session, tab, site, words, why, grave, until }) => ({ ask, kind, session, tab, site, words, why, grave, until }), reads: ["ask", "kind", "session", "tab", "site", "words", "why", "grave", "until"] }, { of: ({ person }: { person: PersonId }) => query(Asks).where((row) => eq(row.person, person)) }),
+			asks: self.queries(asks, { map: ({ ask, kind, session, tab, site, words, why, grave, until, kept }) => ({ ask, kind, session, tab, site, words, why, grave, until, kept }), reads: ["ask", "kind", "session", "tab", "site", "words", "why", "grave", "until", "kept"] }, { of: ({ person }: { person: PersonId }) => query(Asks).where((row) => eq(row.person, person)) }),
 			rules: self.queries(rules, { map: ({ site, rule }) => ({ site, rule }), reads: ["site", "rule"] }, { of: ({ person }: { person: PersonId }) => query(Rules).where((row) => eq(row.person, person)) }),
 			pasts: self.queries(pasts, { map: ({ at, session, site, what, words }) => ({ at, session, site, what, words }), reads: ["at", "session", "site", "what", "words"] }, { of: ({ person }: { person: PersonId }) => query(Pasts).where((row) => eq(row.person, person)).orderBy((row) => row.at, "desc") }),
 
@@ -792,13 +820,33 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				return null;
 			}),
 			answer: async ({ person, ask, said }) => {
-				const one = questions.get(ask);
+				const one = questions.get(ask), row = await tx((tx) => tx.get(asks, { ask }));
 				// Somebody else's, or it is over.
-				if (one === undefined || one.person !== person) throw no("gone", "nobody asks this any more");
-				const may = one.kind === "site" ? ["no", "once", "always", "never"] : one.kind === "press" && !one.grave ? ["no", "once", "free"] : ["no", "once"];
+				if (row === undefined || row.person !== person) throw no("gone", "nobody asks this any more");
+				const may = row.kind === "site" ? ["no", "once", "always", "never"] : row.kind === "press" && !row.grave ? ["no", "once", "free"] : ["no", "once"];
 				if (!may.includes(said)) throw no("not-now", `this can't be answered with ${said}`);
-				one.tell(said);
-				return null;
+				if (one !== undefined) {
+					one.tell(said);
+					return { heard: true };
+				}
+				// Nobody waits for it: what they said is there for when the agent asks for the same again.
+				await tx(async (tx) => {
+					tx.delete(asks, { ask });
+					if (said === "always" || said === "never") tx.put(rules, { person, site: row.site, rule: said });
+				});
+				if (row.kind === "logins") {
+					later((async () => {
+						if (said === "once") await save(person).catch(() => {});
+						if ((await tabsOf(person)).length === 0) await closed(person);
+					})());
+					return { heard: true };
+				}
+				if (said === "no" || said === "never") return { heard: true };
+				const mine = mayBe(row.session);
+				if (row.kind === "site") mine.once.add(row.site);
+				else if (said === "free") mine.free.add(row.site);
+				else mine.grants.set(row.key, Date.now() + GRANTS);
+				return { heard: false };
 			},
 			quit: ({ person, keep }) => forPerson(async () => {
 				if (keep) await save(person).catch(() => { throw no("not-kept", "the sign-ins could not be kept"); });
@@ -819,7 +867,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					if (rule !== null) tx.put(rules, { person, site, rule });
 				});
 				// Also what was allowed only for now.
-				if (rule !== "always") for (const row of await tabsOf(person)) for (const all of Object.values(allowed.get(row.session) ?? {})) all.delete(site);
+				if (rule !== "always") for (const row of await tabsOf(person)) for (const all of [allowed.get(row.session)?.once, allowed.get(row.session)?.free]) all?.delete(site);
 				return null;
 			},
 
@@ -882,9 +930,12 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 				const grave = pressed.some(({ risk }) => risk === "grave"), words = pressed.map(({ words }) => words);
 				if (pressed.length > 0) {
 					await alter(person, tab, { words: words.join("、").slice(0, 200) });
-					if (grave || !mayBe(session).free.has(site)) {
+					// The very same steps on the very same page: a yes to them that came late is for nothing else, and once.
+					const key = JSON.stringify([tab, site, steps.map((step, at) => doing(step, facts[at]))]), { grants } = mayBe(session), granted = (grants.get(key) ?? 0) > Date.now();
+					grants.delete(key);
+					if (!granted && (grave || !mayBe(session).free.has(site))) {
 						const near = [...new Set(facts.map((one) => one?.fact.near ?? ""))].filter(Boolean).join(" · ");
-						if (said(await asked({ person, kind: "press", session, tab, site, words, why: near.slice(0, 300), grave }, ctx.abortSignal)) === "free") mayBe(session).free.add(site);
+						if (said(await asked({ person, kind: "press", session, tab, site, words, why: near.slice(0, 300), grave, key }, ctx.abortSignal)) === "free") mayBe(session).free.add(site);
 						const now = await tabOf(person, tab);
 						if (now?.who !== "agent") throw new Stop("taken");
 						// The sign-ins were kept meanwhile, and all pages are new ones.
@@ -965,7 +1016,10 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					await taken(row.person, row.tab, {});
 					later(shut(row));
 				}
-				await tx(async (tx) => void tx.deleteWhere(pasts, (row) => eq(row.session, session)));
+				await tx(async (tx) => {
+					tx.deleteWhere(pasts, (row) => eq(row.session, session));
+					tx.deleteWhere(asks, (row) => eq(row.session, session));
+				});
 				allowed.delete(session);
 				return null;
 			},
@@ -980,6 +1034,7 @@ export function serveKeeper(host: FacetHost<PiRoamPrincipal>): void {
 					await tx(async (tx) => {
 						tx.deleteWhere(tabs, (row) => eq(row.person, person));
 						tx.deleteWhere(rules, (row) => eq(row.person, person));
+						tx.deleteWhere(asks, (row) => eq(row.person, person));
 						tx.deleteWhere(pasts, (row) => eq(row.person, person));
 						tx.deleteWhere(browsers, (row) => eq(row.person, person));
 					});

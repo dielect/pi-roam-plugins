@@ -4,7 +4,7 @@ import { arr, bool, EpochMs, type IdOf, int, method, nul, num, obj, oneOf, opt, 
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { browser } from "./plugin.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 export const SWITCHES = ["tabs", "open", "read", "act", "look", "handoff", "close"] as const;
 
 /** Whether agents may use a person's browser at all: one in Pi for every session, which a project or a session may override. */
@@ -79,9 +79,12 @@ export type Tab = Static<typeof Tab>;
 /**
  * What an agent wants and the person has not said yet. `site`: to go to a site. `press`: to press what `words` say;
  * `grave`: that can't be taken back or is said in their name. `logins`: the browser is about to go, with a sign-in that
- * nobody kept. No answer until `until` is a no.
+ * nobody kept.
+ *
+ * An agent waits for the answer until `until`. After that the question is `kept`, a week at most: nobody waits, nothing is
+ * done, and it can still be answered.
  */
-export const Ask = obj({ ask: str(), kind: oneOf("site", "press", "logins"), session: str(), tab: int(), site: str(), words: arr(str()), why: str(), grave: bool(), until: EpochMs });
+export const Ask = obj({ ask: str(), kind: oneOf("site", "press", "logins"), session: str(), tab: int(), site: str(), words: arr(str()), why: str(), grave: bool(), until: EpochMs, kept: bool() });
 export type Ask = Static<typeof Ask>;
 /** `always` and `never` are kept, for a site; `free`: this session need not ask on this site again, until its tabs are closed, but for what is grave. */
 export const Said = oneOf("no", "once", "always", "never", "free");
@@ -151,7 +154,8 @@ export const Browser = browser.remote("browser", {
 		share: method(obj({ tab: int(), session: WorkspaceId })),
 		unshare: method(One),
 		close: method(One),
-		answer: method(obj({ ask: str({ max: 100 }), said: Said })),
+		/** `heard` false: it was a yes and no agent waits for it any more; the app tells the session in a message, so that it goes on. */
+		answer: method(obj({ ask: str({ max: 100 }), said: Said }), obj({ heard: bool() })),
 		/** Closes the browser with all its tabs. */
 		quit: method(obj({ keep: opt(bool()) })),
 		/** Deletes the sign-ins that are kept, and closes the browser. */
@@ -163,7 +167,7 @@ export const Browser = browser.remote("browser", {
 
 /**
  * Why an agent does not get what it asked for. Of the person: `off` (no key, or Kernel can't be reached), `shared`, `denied`,
- * `silent` (no answer), `person` (has the tab), `taken` (just took it), `waiting` (has not given it back yet). Of the page:
+ * `silent` (no answer yet; the question is kept), `person` (has the tab), `taken` (just took it), `waiting` (has not given it back yet). Of the page:
  * `stale` and `gone` (not what was read), `dialog`, `secret`, `blocked`, `network`, `left` (another site now), `late`,
  * `failed`. `full`: no more tabs or browsers. `unknown`: it may have been done.
  */
