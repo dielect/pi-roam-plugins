@@ -4,7 +4,7 @@ import { arr, bool, EpochMs, type IdOf, int, method, nul, num, obj, oneOf, opt, 
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { browser } from "./plugin.ts";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const SWITCHES = ["tabs", "open", "read", "act", "look", "handoff", "close"] as const;
 
 /** Whether agents may use a person's browser at all: one in Pi for every session, which a project or a session may override. */
@@ -83,25 +83,17 @@ export const Tab = obj({
 	work: opt(Work),
 	/** Rises whenever somebody else has the tab, or it is another one at Kernel: what was given out for an earlier one is void. */
 	turn: opt(int()),
-	/** A box of the page that waits for a yes or no, which only the person gives. */
+	/** What a box of the page asks that waits for a yes or no, of the agent or of who takes the tab. */
 	dialog: str(),
 });
 export type Tab = Static<typeof Tab>;
 
 /**
- * What an agent wants and the person has not said yet. `site`: to go to a site. `press`: to press what `words` say;
- * `grave`: that can't be taken back or is said in their name. `logins`: the browser is about to go, with a sign-in that
- * nobody kept.
- *
- * An agent waits for the answer until `until`. After that the question is `kept`, a week at most: nobody waits, nothing is
- * done, and it can still be answered.
+ * The browser is about to go, with a sign-in that nobody kept: whether to keep it. It waits for the answer until `until`; after
+ * that the question is `kept`, a week at most, and can still be answered.
  */
-export const Ask = obj({ ask: str(), kind: oneOf("site", "press", "logins"), session: str(), tab: int(), site: str(), words: arr(str()), why: str(), grave: bool(), until: EpochMs, kept: bool() });
+export const Ask = obj({ ask: str(), until: EpochMs, kept: bool() });
 export type Ask = Static<typeof Ask>;
-/** `always` and `never` are kept, for a site; `free`: this session need not ask on this site again, until its tabs are closed, but for what is grave. */
-export const Said = oneOf("no", "once", "always", "never", "free");
-export type Said = Static<typeof Said>;
-export const Rule = obj({ site: str(), rule: oneOf("always", "never") });
 /** What an agent did, for the person to read. */
 export const Past = obj({ at: EpochMs, session: str(), site: str(), what: oneOf("open", "press"), words: str() });
 
@@ -126,7 +118,6 @@ export const Browser = browser.remote("browser", {
 		 * known not to be in the picture, so that the app can draw one.
 		 */
 		now: obj({ width: int(), height: int(), proxy: str(), ready: bool(), phase: oneOf("none", "opening", "open", "saving"), kept: bool(), unsaved: bool(), front: int(), bare: opt(bool()), tabs: arr(Tab), asks: arr(Ask) }),
-		sites: arr(Rule),
 		/** The newest first, 50 at most. */
 		past: arr(Past),
 	},
@@ -177,24 +168,21 @@ export const Browser = browser.remote("browser", {
 		share: method(obj({ tab: int(), session: WorkspaceId })),
 		unshare: method(One),
 		close: method(One),
-		/** `heard` false: it was a yes and no agent waits for it any more; the app tells the session in a message, so that it goes on. */
-		answer: method(obj({ ask: str({ max: 100 }), said: Said }), obj({ heard: bool() })),
+		answer: method(obj({ ask: str({ max: 100 }), keep: bool() })),
 		/** Closes the browser with all its tabs. */
 		quit: method(obj({ keep: opt(bool()) })),
 		/** Deletes the sign-ins that are kept, and closes the browser. */
 		forgetLogins: method(),
-		/** Null: it is asked again. */
-		rule: method(obj({ site: str({ min: 1, max: 300 }), rule: union([oneOf("always", "never"), nul()]) })),
 	},
 });
 
 /**
- * Why an agent does not get what it asked for. Of the person: `off` (no key, or Kernel can't be reached), `shared`, `denied`,
- * `silent` (no answer yet; the question is kept), `person` (has the tab), `taken` (just took it), `waiting` (has not given it back yet). Of the page:
+ * Why an agent does not get what it asked for. Of the person: `off` (no key, or Kernel can't be reached), `shared`,
+ * `silent` (the session was stopped meanwhile), `person` (has the tab), `taken` (just took it), `waiting` (has not given it back yet). Of the page:
  * `stale` and `gone` (not what was read), `dialog`, `secret`, `blocked`, `network`, `left` (another site now), `late`,
  * `failed`. `full`: no more tabs or browsers. `unknown`: it may have been done.
  */
-export const Why = oneOf("", "off", "shared", "denied", "silent", "person", "taken", "waiting", "stale", "gone", "dialog", "secret", "blocked", "network", "left", "late", "failed", "full", "unknown");
+export const Why = oneOf("", "off", "shared", "silent", "person", "taken", "waiting", "stale", "gone", "dialog", "secret", "blocked", "network", "left", "late", "failed", "full", "unknown");
 export type Why = Static<typeof Why>;
 /** `changes`: `text` is only what is new and what went since the answer before. `said`: what the page said in boxes meanwhile; `note`: what the person said as they gave it back; `done`: how many steps. */
 export const Answer = obj({ why: Why, tab: int(), rev: int(), url: str(), title: str(), text: str(), changes: bool(), part: int(), parts: int(), said: arr(str()), note: str(), done: int() });
@@ -210,6 +198,8 @@ export const StepAsked = union([
 	obj({ do: oneOf("press"), key: oneOf("Enter", "Tab", "Escape", "Space", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"), ref: opt(Ref) }),
 	obj({ do: oneOf("scroll"), ref: opt(Ref), by: opt(num({ min: -10, max: 10 })) }),
 	obj({ do: oneOf("wait"), text: opt(str({ max: 500 })), seconds: opt(num({ min: 0, max: 15 })) }),
+	/** To a box of the page that waits for a yes or no; alone, and with any `rev`. `text`: where it wants some. */
+	obj({ do: oneOf("answer"), yes: bool(), text: opt(str({ max: 2000 })) }),
 ]);
 export type StepAsked = Static<typeof StepAsked>;
 
@@ -221,7 +211,7 @@ export const Tabs = browser.remote("tabs", {
 	admission: obj({}),
 	methods: {
 		tabs: method(undefined, obj({ why: Why, tabs: arr(obj({ tab: int(), title: str(), url: str(), who: Who })) })),
-		open: method(obj({ url: str({ min: 1, max: 4000 }), why: str({ max: 300 }), tab: opt(int()) }), Answer),
+		open: method(obj({ url: str({ min: 1, max: 4000 }), tab: opt(int()) }), Answer),
 		read: method(obj({ tab: int(), part: opt(int({ min: 1 })), find: opt(str({ min: 1, max: 200 })) }), Answer),
 		act: method(obj({ tab: int(), rev: int(), steps: arr(StepAsked, { min: 1, max: 12 }) }), Answer),
 		look: method(obj({ tab: int() }), obj({ why: Why, data: str() })),

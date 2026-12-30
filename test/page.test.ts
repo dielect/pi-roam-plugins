@@ -110,7 +110,7 @@ test("only what changed is told, and where a step is done is known before", { sk
 	}
 });
 
-test("a box that asks is the person's, and a new window is told", { skip }, async () => {
+test("a box that asks waits for its answer, and a new window is told", { skip }, async () => {
 	await fresh();
 	const first = await work({ url: home }), target = first.seen!.target;
 	const opened = await work({ target, steps: [on(first, "新窗口", { do: "click" })] });
@@ -118,6 +118,17 @@ test("a box that asks is the person's, and a new window is told", { skip }, asyn
 	assert.equal(opened.places.find(({ url }) => url.endsWith("/pop"))!.opener, target);
 	const asked = await work({ target, steps: [on(opened, "问我", { do: "click" })] });
 	assert.deepEqual([asked.dialog, asked.done, asked.seen], ["真的吗", 0, undefined]);
+	const said = await work({ target, box: { yes: true, text: "" } });
+	assert.deepEqual([said.dialog, said.seen!.title], ["", "是"]);
+	assert.equal((await work({ target, steps: [on(said, "问我", { do: "click" })] })).dialog, "真的吗");
+	assert.equal((await work({ target, box: { yes: false, text: "" } })).seen!.title, "否");
+	assert.equal((await work({ target, box: { yes: true, text: "" } })).seen!.title, "否", "there is none");
+	// One that came while nobody was at work.
+	const [tab] = context.pages();
+	void tab.evaluate("void setTimeout(() => { document.title = confirm('später') ? 'ja' : 'nein'; }, 50)");
+	await new Promise((done) => setTimeout(done, 300));
+	assert.equal((await work({ target })).dialog, "später");
+	assert.equal((await work({ target, box: { yes: true, text: "" } })).seen!.title, "ja");
 });
 
 test("where a person typed, nothing of the fields is told, until there is another page", { skip }, async () => {

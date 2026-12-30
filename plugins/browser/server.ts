@@ -26,7 +26,7 @@ export default defineFacet((host) => {
 	host.serve(Browser, (_params, principal, _admitted, self) => {
 		// Whose it is comes from who calls, and from nothing they say.
 		const { person } = principal as Extract<PiRoamPrincipal, { kind: "person" }>, me = { person }, keeper = self.get(Keeper, {});
-		const [one, tabs, asks, rules, pasts] = [self.liveQuery(keeper.browsers.of, me, { first: 1 }), self.liveQuery(keeper.tabs.of, me, { first: 50 }), self.liveQuery(keeper.asks.of, me, { first: 50 }), self.liveQuery(keeper.rules.of, me, { first: 500 }), self.liveQuery(keeper.pasts.of, me, { first: 50 })];
+		const [one, tabs, asks, pasts] = [self.liveQuery(keeper.browsers.of, me, { first: 1 }), self.liveQuery(keeper.tabs.of, me, { first: 50 }), self.liveQuery(keeper.asks.of, me, { first: 50 }), self.liveQuery(keeper.pasts.of, me, { first: 50 })];
 		const does = (what: "back" | "forward" | "reload" | "front") => async ({ tab }: { tab: number }, ctx: any) => {
 			await keeper.does({ ...me, tab, what }, ctx);
 			return null;
@@ -43,9 +43,8 @@ export default defineFacet((host) => {
 				height: row?.high ?? 0,
 				proxy: row?.through ?? "",
 				tabs: all.rows.map(({ moves, work, ...tab }) => ({ ...tab, moves: moves === "" ? [] : (JSON.parse(moves) as Move[]), ...(work === "" ? {} : { work: JSON.parse(work) as Work }) })),
-				asks: open.rows.map(({ words, until, ...ask }) => ({ ...ask, words: JSON.parse(words) as string[], until: epochOf(until) })),
+				asks: open.rows.map(({ until, ...ask }) => ({ ...ask, until: epochOf(until) })),
 			})),
-			sites: self.derive([rules], ([{ rows }]) => rows),
 			past: self.derive([pasts], ([{ rows }]) => rows.map(({ at, ...one }) => ({ ...one, at: epochOf(at) }))),
 			size: (size, ctx) => keeper.size({ ...me, ...size }, ctx),
 			resize: (size, ctx) => keeper.resize({ ...me, ...size }, ctx),
@@ -67,7 +66,6 @@ export default defineFacet((host) => {
 			answer: (answer, ctx) => keeper.answer({ ...me, ...answer }, ctx),
 			quit: ({ keep }, ctx) => keeper.quit({ ...me, keep: keep ?? false }, ctx),
 			forgetLogins: (ctx) => keeper.forgetLogins(me, ctx),
-			rule: (rule, ctx) => keeper.rule({ ...me, ...rule }, ctx),
 		};
 	}, { admit: only("person", "browser: for people only") });
 

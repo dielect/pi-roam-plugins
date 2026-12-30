@@ -67,6 +67,7 @@ export async function kernelStandIn(...keys: string[]) {
 		if (tab === undefined) return { ...out, gone: true, places: places(browser) };
 		if (args.look === true) return { data: Buffer.from(`picture of ${tab.url}`).toString("base64"), target: tab.target, url: tab.url, title: tab.title, opener: "" };
 		if (args.url !== undefined) out.net = goes(tab, args.url);
+		if (args.box !== undefined && tab.box !== "") [tab.title, tab.box] = [args.box.yes ? "是" : "否", ""];
 		for (const step of args.steps ?? []) {
 			const page = SITE[tab.url], found = step.ref === "" ? undefined : page?.lines.find((one): one is Use => "ref" in one && one.ref === step.ref);
 			if (step.ref !== "" && found?.fact.words !== step.words) {

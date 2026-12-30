@@ -37,6 +37,8 @@ export type Asked = {
 	front: string;
 	/** The file beside the browser that is told how far the steps are: a line `[step, done, x, y, width, height]` each time. "": nobody wants to know. */
 	tell?: string;
+	/** What to say to the box of the page that is open there. */
+	box?: { yes: boolean; text: string };
 };
 export type Done = {
 	gone?: true;
@@ -66,6 +68,22 @@ const names = new Map();
 const nameOf = async (one) => {
 	if (!names.has(one)) names.set(one, await soon(chrome(one), 3000, undefined));
 	return names.get(one);
+};
+// Each process that is connected closes every box of any page with a no, unless it listens: so all do, from the start. Whoever
+// has the page answers it, a person in the picture.
+if (context.boxes === undefined) {
+	context.boxes = new Map();
+	context.on("dialog", (one) => { if (one.type() === "beforeunload") one.accept().catch(() => {}); else context.boxes.set(one.page(), one); });
+}
+// The box that is open there: one that was answered elsewhere isn't told of, but then the page answers again.
+const boxOf = async (tab) => {
+	const one = context.boxes.get(tab);
+	if (one !== undefined && (await soon(tab.evaluate(() => 1), 700, 0)) === 1) context.boxes.delete(tab);
+	return context.boxes.get(tab);
+};
+const says = async (tab, one, yes, text) => {
+	context.boxes.delete(tab);
+	await soon(yes ? one.accept(one.type() === "prompt" ? text : undefined) : one.dismiss(), 3000);
 };
 const find = async (target) => {
 	for (const one of context.pages()) if ((await nameOf(one))?.targetId === target) return one;
@@ -250,8 +268,9 @@ let stands;
 const box = new Promise((_, stop) => { stands = stop; });
 box.catch(() => {});
 const heard = (one) => {
-	if (one.type() === "alert" || one.type() === "beforeunload") {
-		if (one.type() === "alert") out.said.push(one.message().slice(0, 500));
+	if (one.type() === "beforeunload") return;
+	if (one.type() === "alert") {
+		out.said.push(one.message().slice(0, 500));
 		return void one.accept().catch(() => {});
 	}
 	out.dialog = one.message().slice(0, 500) || "?";
@@ -260,6 +279,14 @@ const heard = (one) => {
 tab.on("dialog", heard);
 const or = (work) => Promise.race([work, box]), began = Date.now(), time = { timeout: 8000 }, watched = watch(tab);
 try {
+	const open = await boxOf(tab);
+	if (open !== undefined) {
+		if (args.box !== undefined) await says(tab, open, args.box.yes, args.box.text);
+		// It came while nobody was at work here. Who goes elsewhere has no answer for it.
+		else if (open.type() === "alert") { heard(open); await wait(50); } else if (args.url !== undefined) await says(tab, open, false);
+		else heard(open);
+		await or(calm(tab, watched, 1500));
+	}
 	if (args.url !== undefined) {
 		const net = await or(goes(tab, args.url));
 		if (net !== undefined) out.net = net;
@@ -322,6 +349,8 @@ export const looking = (asked: Pick<Asked, "target" | "hidden" | "front">): stri
 const tab = await find(args.target);
 if (tab === undefined) return { gone: true, places: await places() };
 const doc = await docOf(tab), all = doc === "" || args.hidden === "?" || doc === args.hidden, covered = all ? "input,textarea,select,[contenteditable]" : ${JSON.stringify(SECRETS)};
+const open = await boxOf(tab);
+if (open?.type() === "alert") await says(tab, open, true);
 const comes = args.front !== "?" && args.front !== args.target;
 if (comes) await tab.bringToFront();
 try {
@@ -376,7 +405,8 @@ if (args.do === "new") {
 } else if (at !== "") {
 	tab = await find(at);
 	if (tab === undefined) return { gone: true, target: at, doc: "", places: await places() };
-	const time = { waitUntil: "domcontentloaded", timeout: 15000 };
+	const time = { waitUntil: "domcontentloaded", timeout: 15000 }, open = args.do === "front" ? undefined : await boxOf(tab);
+	if (open !== undefined) await says(tab, open, false);
 	if (args.do === "go") net = await goes(tab, args.url);
 	else if (args.do === "back") await tab.goBack(time).catch(() => {});
 	else if (args.do === "forward") await tab.goForward(time).catch(() => {});

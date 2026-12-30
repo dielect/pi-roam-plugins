@@ -1,8 +1,6 @@
-// What an agent may do in a person's browser without asking them. It is judged by what is on the page, never by what the
-// agent says of it.
-import type { Fact } from "./page.ts";
+// Where this browser goes, and what a site is called.
 
-/** A site by its name, as people say it: what a permission is for. "" for a page that is no site's. */
+/** A site by its name, as people say it. "" for a page that is no site's. */
 export function siteOf(url: string): string {
 	if (!URL.canParse(url)) return "";
 	const { protocol, host } = new URL(url);
@@ -39,26 +37,4 @@ export function blocked(url: string, own: readonly string[]): boolean {
 	const parts = four(host);
 	if (parts !== undefined) return inside(parts);
 	return !host.includes(".") || /(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|test|invalid|onion|home\.arpa)$/.test(host);
-}
-
-/** What can't be taken back, or is said in the person's name: asked every time. */
-const GRAVE = /付款|支付|付钱|购买|买下|下单|订购|结算|提交订单|确认订单|确认收货|充值|转账|汇款|提现|退款|续费|开通|订阅|取消|发送|发布|发表|发帖|回复|评论|转发|分享|邀请|删除|移除|清空|注销|解绑|解除|退出|停用|关闭账|重置|改密|修改密码|更改密码|授权|同意|确认|\b(pay|buy|purchase|order|check ?out|place|subscribe|unsubscribe|renew|donate|transfer|withdraw|refund|send|post|publish|reply|comment|tweet|share|invite|delete|remove|erase|clear|reset|cancel|close account|deactivate|disconnect|revoke|sign ?out|log ?out|change password|authori[sz]e|allow|grant|approve|agree|accept|confirm|merge|deploy)\b/i;
-
-/** Of a link, which mostly only leads somewhere, that much alone. */
-const LEAVES = /删除|移除|清空|注销|解绑|退出|取消|退款|付款|支付|\b(delete|remove|erase|unsubscribe|cancel|sign ?out|log ?out|pay|revoke)\b/i;
-
-export type Risk = "none" | "ask" | "grave";
-/** What pressing this does, as far as can be told: `key` where it is a key that is pressed on it. */
-export function riskOf(fact: Fact | undefined, key?: string): Risk {
-	if (key !== undefined && key !== "Enter" && key !== "Space") return "none";
-	// Nothing is known of what has the focus.
-	if (fact === undefined) return "ask";
-	if (fact.kind === "field") {
-		// A click only goes into it, and a line break is no more than that. Enter elsewhere sends its form.
-		if (key !== "Enter" || fact.lines) return "none";
-		return GRAVE.test(fact.sends) ? "grave" : "ask";
-	}
-	if (fact.kind === "choice") return GRAVE.test(fact.words) ? "grave" : "none";
-	if (fact.kind === "link") return LEAVES.test(fact.words) ? "grave" : "none";
-	return GRAVE.test(`${fact.words} ${fact.near}`) ? "grave" : "ask";
 }
