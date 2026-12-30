@@ -1,3 +1,5 @@
+// A patch for Pi Roam (1.12.0), not a part of the image model; when and how it goes is in the README, 临时补丁.
+//
 // The pictures of a conversation go to its model again with every request. Pi Roam lets each be 4.5 MB, however many there
 // are, so that two large ones may be more than a server takes at once (413). It then makes the conversation shorter by its
 // words, to which a picture is a small thing, and so may well keep both. Here a heavy one becomes a JPEG, and where they
