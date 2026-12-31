@@ -8,7 +8,7 @@ import { LiveApp, LiveAppView } from "./live.ts";
 
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
-	thingPage(self, LiveApp, { title: messages.message("appTitle"), icon: MonitoringIcon, views: [{ id: LiveAppView, title: messages.message("appTitle"), area: "main", component: Kept, read: ["about", "rows", "values"] }] });
+	thingPage(self, LiveApp, { title: messages.message("appTitle"), icon: MonitoringIcon, views: [{ id: LiveAppView, title: messages.message("appTitle"), area: "main", component: Kept, read: ["now"] }] });
 	thingMention(self, LiveApp, { title: messages.message("appTitle"), icon: MonitoringIcon });
 	switchesPage(self, MiniAppsKind, {
 		makeRow: CheckRow,
@@ -21,15 +21,13 @@ export default defineFacet((_host, self) => {
 	});
 });
 
-/** The page can't show its controls, and says what is kept in it. */
-function Kept({ held }: ThingViewProps<typeof LiveApp, ["about", "rows", "values"]>) {
+/** The page can't show it, and says what is kept in it. */
+function Kept({ held }: ThingViewProps<typeof LiveApp, ["now"]>) {
 	const { t } = useMessages(messages);
-	const words = (fields: Readonly<Record<string, unknown>>) => Object.values(fields).filter((value) => value !== null && typeof value !== "boolean").join(" · ");
 	return (
 		<Stack gap="small" data-live-app>
 			<Text>{t("appOnPhone")}</Text>
-			{held.data.values.rows.map(({ name, value }) => <Text key={name}>{`${name}: ${String(value)}`}</Text>)}
-			{[...held.data.rows.rows].sort((a, b) => a.at - b.at).map(({ list, id, fields }) => <Text key={`${list} ${id}`}>{words(fields)}</Text>)}
+			{Object.entries(held.data.now.values).map(([name, value]) => <Text key={name}>{`${name}: ${JSON.stringify(value).slice(0, 2000)}`}</Text>)}
 		</Stack>
 	);
 }

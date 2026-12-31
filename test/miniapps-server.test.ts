@@ -13,12 +13,12 @@ import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/
 import { callAnswer, ids, owner, person, TEST_MODEL_PROVIDER, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MiniAppsKind } from "../plugins/miniapps/contract.ts";
 import { AboutApps, LiveApp, VERSION } from "../plugins/miniapps/live.ts";
-import { device, HERE } from "./device.ts";
 import manifest from "../plugins/miniapps/plugin.json" with { type: "json" };
 
 const PLUGIN = fileURLToPath(new URL("../plugins/miniapps/", import.meta.url)), TOOL = "shanhai__miniapps__miniapp__";
 const runs = (code: string) => callAnswer("codemode", { code: `${code.replaceAll("app.", `tools.${TOOL}`)}` });
-const TODOS = JSON.stringify(readFileSync(new URL("miniapps/todos.js", import.meta.url), "utf8"));
+const TODOS = JSON.stringify(readFileSync(new URL("miniapps/todos.swift", import.meta.url), "utf8"));
+const NEW = `title: "这周的待办", icon: "checklist", source: ${TODOS}`, titles = (all: any) => all.now.values.todos.map(({ title }: any) => title);
 const words = (result: any) => JSON.stringify(result.content);
 
 async function world(script: any[], body: (it: any) => Promise<void>, folder = process.cwd()) {
@@ -53,56 +53,59 @@ async function world(script: any[], body: (it: any) => Promise<void>, folder = p
 }
 
 test("an agent makes a mini app, a person uses it, and both have the same data", { timeout: 25_000 }, () => world([
-	runs(`const made = await app.make({ source: ${TODOS}, ops: [{ op: "add", list: "todos", id: "a", fields: { name: "甲", day: "2026-12-28", done: false } }] }); store("app", made.app); return made;`), "one",
+	runs(`const made = await app.make({ ${NEW} }); store("app", made.app); return [made, await app.change({ app: made.app, changes: [{ op: "insert", at: ["todos"], value: { title: "甲" } }] })];`), "one",
 	runs("return await app.look({ app: load('app') });"), "two",
-	runs(`return await app.edit({ app: load('app'), edits: [{ old: "todo.done = !todo.done", new: "todo.dome = !todo.done" }] });`), "three",
-	runs(`return await app.edit({ app: load('app'), edits: [{ old: "这周的待办", new: "全部待办" }] });`), "four",
+	runs(`return await app.edit({ app: load('app'), edits: [{ old: "todo.title,", new: "todo.titel," }] });`), "three",
+	runs(`return await app.edit({ app: load('app'), title: "全部待办", edits: [{ old: "var done = false;", new: "var done = false; var stars = 1;" }] });`), "four",
+	runs(`return await app.change({ app: load('app'), changes: [{ op: "set", at: ["todos", { id: "gone" }, "done"], value: true }] });`), "five",
 ], async (it) => {
 	const made = await it.say("one");
 	assert.ok(!made.isError, words(made));
 	await it.as(it.me, async (ctx: any) => {
 		assert.equal(await (await ctx.get(AboutApps, {})).version({}, ctx), VERSION);
 		assert.equal(manifest.version, VERSION);
-		const { use, read } = await it.appIn(ctx), now = await read.readAll(ctx);
-		assert.deepEqual([now.about.version, now.about.title, now.rows.length], [1, "这周的待办", 1]);
-		const { rev } = await use.apply({ ops: [{ op: "set", list: "todos", id: "a", fields: { done: true } }] }, ctx);
-		assert.equal((await use.apply({ ops: [{ op: "set", list: "todos", id: "a", fields: { done: true } }] }, ctx)).rev, rev, "again is not twice");
-		await assert.rejects(use.apply({ ops: [{ op: "add", list: "todos", id: "b", fields: {} }, { op: "set", list: "todos", id: "a", fields: { done: "yes" } }] }, ctx), /todos\.done is a bool/);
-		await Promise.all([1, 2, 3, 4, 5].map((n) => use.apply({ ops: [{ op: "add", list: "todos", id: `n${n}`, fields: { name: `${n}` } }] }, ctx)));
-		assert.equal((await read.readAll(ctx)).rows.length, 6, "all or none, and none of several at once is lost");
+		const { use, read } = await it.appIn(ctx), all = await read.readAll(ctx), [{ id, done }] = all.now.values.todos;
+		assert.deepEqual([all.now.version, all.now.title, titles(all), done], [1, "这周的待办", ["甲"], false]);
+		const edits = [{ op: "set", at: ["todos", { id }, "done"], value: true }, { op: "add", at: ["goal"], value: 1 }], { rev } = await use.apply({ edits, id: "phone 1" }, ctx);
+		assert.equal((await use.apply({ edits, id: "phone 1" }, ctx)).rev, rev, "sent again it is not twice");
+		await assert.rejects(use.apply({ edits: [{ op: "add", at: ["goal"], value: 1 }, { op: "set", at: ["todos", { id }, "done"], value: "yes" }] }, ctx), /done is true or false/);
+		await Promise.all([1, 2, 3, 4, 5].map((n) => use.apply({ edits: [{ op: "insert", at: ["todos"], value: { title: `${n}` } }, { op: "add", at: ["goal"], value: 1 }] }, ctx)));
+		const now: any = await until(read.now, (now: any) => now.values.todos.length === 6, ctx);
+		assert.deepEqual([now.values.goal, now.took], [11, ["phone 1"]], "all or none, and none of several at once is lost");
 		assert.equal(await use.report({ version: 1, text: "坏了" }, ctx), true);
 	});
 	const looked = words(await it.say("two"));
 	assert.match(looked, /done\\*": ?true/);
 	assert.match(looked, /坏了/);
-	assert.match(words(await it.say("three")), /todos has no field \\*"dome/, "a mistake goes back to who made it");
+	assert.match(words(await it.say("three")), /line \d+[^]*titel/, "a mistake goes back to who made it");
 	const fourth = await it.say("four");
 	assert.ok(!fourth.isError, words(fourth));
+	assert.match(words(await it.say("five")), /no row/, "an agent hears that a row is gone");
 	await it.as(it.me, async (ctx: any) => {
-		const { ref, read } = await it.appIn(ctx), now = await read.readAll(ctx);
-		assert.deepEqual([now.about.version, now.about.title, now.rows.length], [2, "全部待办", 6]);
+		const { ref, read } = await it.appIn(ctx), all = await read.readAll(ctx);
+		assert.deepEqual([all.now.version, all.now.title, all.now.values.todos.length, all.now.values.todos[0].stars], [2, "全部待办", 6, 1]);
 		await (withTicks(ref, "write" as never) as any).restore({ version: 1 }, ctx);
 		const back = await read.readAll(ctx);
-		assert.deepEqual([back.about.version, back.about.title, back.rows.length], [3, "这周的待办", 6]);
+		assert.deepEqual([back.now.version, back.now.title, titles(back).length], [3, "这周的待办", 6]);
 	});
 }));
 
 test("called by the model itself, so that the app sees it being written, it says which mini app it made", { timeout: 25_000 }, () => world([
-	callAnswer(`${TOOL}make`, { source: JSON.parse(TODOS), ops: [{ op: "add", list: "todos", id: "a", fields: { name: "甲" } }] }), "one",
-	callAnswer(`${TOOL}make`, { source: "export default { title: '坏的', view: () => App([Text({ words: '字' })]) }" }), "two",
+	callAnswer(`${TOOL}make`, { title: "待办", icon: "checklist", source: JSON.parse(TODOS) }), "one",
+	callAnswer(`${TOOL}make`, { title: "坏的", icon: "star", source: "struct ContentView: View { var body: some View { Txt(\"字\") } }" }), "two",
 ], async (it) => {
 	const made = await it.say("one");
 	assert.ok(!made.isError, words(made));
 	await it.as(it.me, async (ctx: any) => assert.equal(made.details.subject.app, (await it.appIn(ctx)).thing));
 	const wrong = await it.say("two");
 	assert.ok(wrong.isError);
-	assert.match(words(wrong), /Text\/text: missing/);
+	assert.match(words(wrong), /line 1[^]*Txt/);
 }));
 
 test("kept, it is no longer the session's, whose agent may still change it, and it outlives the session", { timeout: 25_000 }, () => world([
-	runs(`const made = await app.make({ source: ${TODOS}, ops: [] }); store("app", made.app); return made;`), "one",
-	runs(`return await app.change({ app: load('app'), ops: [{ op: "add", list: "todos", id: "later", fields: { name: "后来" } }] });`), "two",
-	runs(`return await app.edit({ app: load('app'), edits: [{ old: "这周的待办", new: "一直留着" }] });`), "three",
+	runs(`const made = await app.make({ ${NEW} }); store("app", made.app); return made;`), "one",
+	runs(`return await app.change({ app: load('app'), changes: [{ op: "insert", at: ["todos"], value: { title: "后来" } }] });`), "two",
+	runs(`return await app.edit({ app: load('app'), title: "一直留着" });`), "three",
 ], async (it) => {
 	await it.say("one");
 	await it.as(it.me, async (ctx: any) => {
@@ -116,9 +119,8 @@ test("kept, it is no longer the session's, whose agent may still change it, and 
 	}
 	await it.as(it.me, async (ctx: any) => {
 		await (await it.ticks(ctx, it.place, "move")).removeWorkspace({ workspace: it.session }, ctx);
-		const { read } = await it.appIn(ctx, it.pi);
-		const left = await read.readAll(ctx);
-		assert.deepEqual([left.about.version, left.about.title, left.rows.map(({ id }: any) => id)], [2, "一直留着", ["later"]]);
+		const left = await (await it.appIn(ctx, it.pi)).read.readAll(ctx);
+		assert.deepEqual([left.now.version, left.now.title, titles(left)], [2, "一直留着", ["后来"]]);
 	});
 	const reader = await person(it.server, { name: "访客", in: [it.pi], role: "viewer" }, context);
 	await it.as(reader, async (ctx: any) => assert.equal((await it.appIn(ctx, it.pi)).use, undefined));
@@ -133,16 +135,16 @@ test("a picture is the mini app's own, and goes with it", { timeout: 30_000 }, a
 	writeFileSync(`${folder}/small.png`, png(30, 20));
 	writeFileSync(`${folder}/large.png`, png(4000, 3000));
 	writeFileSync(`${folder}/words.png`, "no picture");
-	const source = JSON.stringify("export default { title: '图', view: () => App([Image({ picture: 'a', about: '一张图' })]) }");
+	const of = `title: "图", icon: "photo", source: ${JSON.stringify('struct ContentView: View { var body: some View { Image("a").resizable().scaledToFit() } }')}`;
 	try {
 		await world([
-			runs(`return await app.make({ source: ${source} });`), "none",
-			runs(`return await app.make({ source: ${source}, pictures: { a: "words.png" } });`), "bad",
-			runs(`return await app.make({ source: ${source}, pictures: { a: "gone.png" } });`), "gone",
-			runs(`const made = await app.make({ source: ${source}, pictures: { a: "small.png" } }); store("app", made.app); return made;`), "one",
-			runs(`return await app.change({ app: load('app'), pictures: { a: "large.png", b: "small.png" } });`), "two",
+			runs(`return await app.make({ ${of} });`), "none",
+			runs(`return await app.make({ ${of}, pictures: { a: "words.png" } });`), "bad",
+			runs(`return await app.make({ ${of}, pictures: { a: "gone.png" } });`), "gone",
+			runs(`const made = await app.make({ ${of}, pictures: { a: "small.png" } }); store("app", made.app); return made;`), "one",
+			runs(`return await app.edit({ app: load('app'), pictures: { a: "large.png", b: "small.png" } });`), "two",
 			runs("return await app.look({ app: load('app') });"), "three",
-			runs(`return await app.change({ app: load('app'), pictures: { b: null } });`), "four",
+			runs(`return await app.edit({ app: load('app'), pictures: { b: null } });`), "four",
 		], async (it) => {
 			assert.match(words(await it.say("none")), /no picture \\*"a\\*"; it has none/);
 			assert.match(words(await it.say("bad")), /pictures\.a: words\.png is no picture/);
@@ -150,24 +152,24 @@ test("a picture is the mini app's own, and goes with it", { timeout: 30_000 }, a
 			const made = await it.say("one");
 			assert.ok(!made.isError, words(made));
 			const first = await it.as(it.me, async (ctx: any) => {
-				const { read } = await it.appIn(ctx), { pictures, about } = await read.readAll(ctx);
+				const { read } = await it.appIn(ctx), { pictures, now } = await read.readAll(ctx);
 				assert.deepEqual(pictures.map(({ id, width, height }: any) => [id, width, height]), [["a", 30, 20]]);
 				const { type, data } = await read.readPicture({ id: "a", stamp: pictures[0].stamp }, ctx);
 				assert.equal(type, "image/png");
 				assert.deepEqual(Buffer.from(data, "base64"), readFileSync(`${folder}/small.png`));
-				return { stamp: pictures[0].stamp, rev: about.rev };
+				return { stamp: pictures[0].stamp, rev: now.rev };
 			});
 			await it.say("two");
 			await it.as(it.me, async (ctx: any) => {
-				const { read, use, ref } = await it.appIn(ctx), { pictures, about } = await read.readAll(ctx), [a, b] = [...pictures].sort((x: any, y: any) => (x.id < y.id ? -1 : 1));
+				const { read, use, ref } = await it.appIn(ctx), { pictures, now } = await read.readAll(ctx), [a, b] = [...pictures].sort((x: any, y: any) => (x.id < y.id ? -1 : 1));
 				assert.deepEqual([a.width, a.height, b.id], [1600, 1200, "b"]);
-				assert.ok(a.stamp > first.stamp && about.rev > first.rev);
+				assert.ok(a.stamp > first.stamp && now.rev > first.rev);
 				assert.ok((await read.readPicture({ id: "a", stamp: a.stamp }, ctx)).data.length <= 400 * 1024);
 				await assert.rejects(read.readPicture({ id: "a", stamp: first.stamp }, ctx), /no such picture/);
 				const told: any = await until(read.pictures, (now: any) => now.rows.length === 2, ctx);
 				assert.equal("data" in told.rows[0], false, "what they show is read one at a time");
-				assert.equal(await use.seen({ rev: about.rev - 1, type: "image/png", data: "iVBORw0KGgo=", dark: false, part: false }, ctx), false);
-				assert.equal(await use.seen({ rev: about.rev, type: "image/jpeg", data: "/9j/4AAQSkZJRg==", dark: true, part: true }, ctx), true);
+				assert.equal(await use.seen({ rev: now.rev - 1, type: "image/png", data: "iVBORw0KGgo=", dark: false, part: false }, ctx), false);
+				assert.equal(await use.seen({ rev: now.rev, type: "image/jpeg", data: "/9j/4AAQSkZJRg==", dark: true, part: true }, ctx), true);
 				assert.equal(ref.granted.has("write"), true);
 			});
 			const looked = words(await it.say("three"));
@@ -186,10 +188,10 @@ test("a picture is the mini app's own, and goes with it", { timeout: 30_000 }, a
 });
 
 test("switched off, agents hear of no mini apps, and what was made stays", { timeout: 30_000 }, () => world([
-	runs(`const made = await app.make({ source: ${TODOS} }); store("app", made.app); return made;`), "one",
+	runs(`const made = await app.make({ ${NEW} }); store("app", made.app); return made;`), "one",
 	runs("return [Object.keys(tools).filter((name) => name.startsWith('shanhai__miniapps__miniapp')), await app.look({ app: load('app') }).then(() => 'looked', String)];"), "two",
 	runs("return (await app.look({ app: load('app') })).title;"), "three",
-	callAnswer(`${TOOL}make`, { source: JSON.parse(TODOS) }), "four",
+	callAnswer(`${TOOL}make`, { title: "待办", icon: "checklist", source: JSON.parse(TODOS) }), "four",
 ], async (it) => {
 	const made = await it.say("one");
 	assert.ok(!made.isError, words(made));
@@ -201,57 +203,47 @@ test("switched off, agents hear of no mini apps, and what was made stays", { tim
 	assert.deepEqual(await flip(false), ["miniapps"]);
 	const off = words(await it.say("two"));
 	assert.doesNotMatch(off, /looked/);
-	await it.as(it.me, async (ctx: any) => assert.equal((await (await it.appIn(ctx)).read.readAll(ctx)).about.title, "这周的待办"));
+	await it.as(it.me, async (ctx: any) => assert.equal((await (await it.appIn(ctx)).read.readAll(ctx)).now.title, "这周的待办"));
 	assert.deepEqual(await flip(true), []);
 	assert.match(words(await it.say("three")), /这周的待办/);
 	await flip(false);
 	assert.ok((await it.say("four")).isError);
 }));
 
-test("a mini app connects once a person allowed it", { skip: HERE === undefined && "this computer is in no network", timeout: 45_000 }, async () => {
-	const seen: { method: string; key: string | undefined; body: string }[] = [];
-	let on = false;
-	const lamp = await device(({ method, headers }, body) => { seen.push({ method: method!, key: headers.authorization, body }); if (method === "POST") on = JSON.parse(body).on; return { text: JSON.stringify({ on }) }; });
-	const origin = `http://${HERE}:${lamp.port}`, source = `export default { title: "灯", icon: "lightbulb", data: { values: { on: { type: "bool", start: false }, wished: { type: "bool", start: false } } },
-		sources: { lamp: { title: "灯的状态", url: "${origin}/lamp", every: 2, secret: "令牌", example: { on: true } } },
-		commands: { set: { title: "开关灯", method: "POST", url: "${origin}/lamp", params: { on: "bool" }, secret: "令牌", then: "lamp" } },
-		receive: { lamp: ({ values }, answer) => { values.on = answer.on; } },
-		view: ({ values }) => App([Toggle({ title: "灯", value: values.on, tap: ["turn"] })]),
-		actions: { turn: ({ values }, on) => { values.wished = on; call("set", { on }); } } }`;
-	try {
-		await world([runs(`const made = await app.make({ source: ${JSON.stringify(source)} }); store("app", made.app); return made;`), "one", runs("return await app.look({ app: load('app') });"), "two"], async (it) => {
-			const made = await it.say("one");
-			assert.ok(!made.isError, words(made));
-			assert.match(words(await it.say("two")), /waitsForThePerson/);
-			await it.as(it.me, async (ctx: any) => {
-				const { ref, read, use } = await it.appIn(ctx), write: any = withTicks(ref, "write" as never), ops = [{ op: "value", name: "wished", value: true }];
-				const links = (is: (now: any) => boolean) => until(read.links, (now: any) => now !== undefined && is(now), ctx) as Promise<any>;
-				const [ask] = (await links(({ asks }) => asks.length === 1)).asks;
-				assert.deepEqual([ask.origin, ask.near, ask.allowed, ask.secrets], [origin, true, false, [{ name: "令牌", had: false }]]);
-				await use.watch({ again: false }, ctx);
-				await assert.rejects(use.send({ calls: [{ name: "set", params: { on: true } }], ops }, ctx), /还没有同意/);
-				await new Promise((done) => setTimeout(done, 1600));
-				assert.equal(seen.length, 0, "nothing goes out before");
-				const yes = { origin, print: ask.print, near: true, secrets: { 令牌: "s3cret-key" }, careful: [] };
-				await assert.rejects(write.allow({ ...yes, secrets: {} }, ctx), /还没有填/);
-				await assert.rejects(write.allow({ ...yes, print: "other" }, ctx), /刚刚变了/);
-				await write.allow(yes, ctx);
-				await links(({ asks, reads }) => asks[0].allowed && reads[0]?.waits === 1);
-				const [answer] = await read.answers({ name: "lamp" }, ctx);
-				assert.deepEqual([JSON.parse(answer.text), seen[0]!.key], [{ on: false }, "Bearer s3cret-key"]);
-				const took = { name: "lamp", at: answer.at, ops: [{ op: "value", name: "on", value: false }] }, { rev } = await use.took(took, ctx);
-				assert.equal((await use.took({ ...took, ops: [{ op: "value", name: "on", value: true }] }, ctx)).rev, rev, "of two phones the first one counts");
-				await assert.rejects(use.send({ calls: [{ name: "set", params: { on: "yes" } }], ops }, ctx));
-				await use.send({ calls: [{ name: "set", params: { on: true } }], ops }, ctx);
-				assert.deepEqual(seen.filter(({ method }) => method === "POST"), [{ method: "POST", key: "Bearer s3cret-key", body: '{"on":true}' }]);
-				await links(({ reads }) => reads[0].waits === 1);
-				assert.deepEqual(JSON.parse((await read.answers({ name: "lamp" }, ctx)).at(-1).text), { on: true }, "it is read again right after");
-				const all = await read.readAll(ctx);
-				assert.ok(!JSON.stringify([all, read.links.value]).includes("s3cret"), "a secret is never given back");
-				assert.equal(all.values.find(({ name }: any) => name === "wished").value, true);
-				await write.disallow({ origin }, ctx);
-				await assert.rejects(use.send({ calls: [{ name: "set", params: { on: false } }], ops }, ctx), /还没有同意/);
-			});
+test("the phone asks the network once a person allowed it, and an agent sees what came", { timeout: 25_000 }, () => {
+	const source = `struct ContentView: View {
+	@Source var lamp: Lamp?
+	var body: some View { Button(lamp?.on == true ? "关灯" : "开灯") { call("set", ["on": true]) } }
+}
+struct Lamp: Decodable { let on: Bool }`, origin = "http://192.168.1.4";
+	const network = { sources: { lamp: { url: `${origin}/lamp`, every: 2, secret: "令牌" } }, commands: { set: { title: "开关灯", method: "POST", url: `${origin}/lamp`, params: { on: "bool" }, secret: "令牌" } } };
+	return world([
+		runs(`return await app.make({ title: "灯", icon: "lightbulb", source: ${JSON.stringify(source)} });`), "none",
+		runs(`const made = await app.make({ title: "灯", icon: "lightbulb", source: ${JSON.stringify(source)}, network: ${JSON.stringify(network)} }); store("app", made.app); return made;`), "one",
+		runs("return await app.look({ app: load('app') });"), "two",
+		runs("return await app.look({ app: load('app') });"), "three",
+	], async (it) => {
+		assert.match(words(await it.say("none")), /no \\*"lamp\\*"[^]*no \\*"set/);
+		const made = await it.say("one");
+		assert.ok(!made.isError, words(made));
+		await it.as(it.me, async (ctx: any) => {
+			const { ref, read, use } = await it.appIn(ctx), write: any = withTicks(ref, "write" as never), links: any = await until(read.links, (now: any) => now?.asks.length === 1, ctx), [ask] = links.asks;
+			assert.deepEqual([ask.origin, ask.near, ask.allowed, ask.secrets, links.net], [origin, true, false, ["令牌"], network]);
+			await assert.rejects(write.allow({ origin, print: "other", careful: [] }, ctx), /刚刚变了/);
+			await write.allow({ origin, print: ask.print, careful: [] }, ctx);
+			await until(read.links, (now: any) => now.asks[0].allowed, ctx);
+			assert.equal(await use.told({ name: "lamp", fault: "", value: { state: 1 } }, ctx), true);
+			assert.equal(await use.told({ name: "other", fault: "", value: 1 }, ctx), false);
 		});
-	} finally { await lamp.close(); }
+		const looked = words(await it.say("two"));
+		assert.match(looked, /state/);
+		assert.match(looked, /lamp\.on is not there/, "what is read as another thing is said");
+		await it.as(it.me, async (ctx: any) => {
+			const { ref, read, use } = await it.appIn(ctx);
+			await use.told({ name: "lamp", fault: "连不上 192.168.1.4" }, ctx);
+			await (withTicks(ref, "write" as never) as any).disallow({ origin }, ctx);
+			await until(read.links, (now: any) => !now.asks[0].allowed, ctx);
+		});
+		assert.match(words(await it.say("three")), /连不上[^]*waitsForThePerson/);
+	});
 });

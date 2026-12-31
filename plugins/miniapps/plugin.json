@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.miniapps",
-	"version": "0.8.0",
+	"version": "1.0.0",
 	"title": "Mini apps",
-	"description": "Agents make native mini apps for the iPhone app: figures, charts and pictures to look at, and small tools that people use and keep.",
+	"description": "Agents write mini apps in SwiftUI, which the iPhone app runs: something to look at, or small tools that people use and keep.",
 	"icon": "monitoring",
-	"requires": ["pi.harness", "pi.secrets"]
+	"requires": ["pi.harness"]
 }

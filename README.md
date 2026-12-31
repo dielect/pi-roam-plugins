@@ -6,7 +6,7 @@
 | --- | --- |
 | [`plugins/companion`](plugins/companion) | 把 [E2B](https://e2b.dev) 云沙盒当作一台机器，让会话在里面工作 |
 | [`plugins/whiteboard`](plugins/whiteboard) | 白板：agent 用图形、箭头、文字和手绘笔迹画图，手机上原生显示。和 Pi Roam 自带的画板是两样东西 |
-| [`plugins/miniapps`](plugins/miniapps) | 小应用（mini app），由 App 用原生界面显示：拿来看的指标、图表、表格和图片，拿来用的计算器、待办，可以一直留着 |
+| [`plugins/miniapps`](plugins/miniapps) | 小应用（mini app）：agent 写 SwiftUI，App 直接运行，拿来看或拿来用，可以一直留着 |
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
 | [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型；另带一个[临时补丁](#临时补丁大图先变轻)，免得大图报 413 |
 | [`plugins/browser`](plugins/browser) | 共用浏览器：人和 agent 共用一个 [Kernel](https://www.kernel.sh) 云浏览器，随时可以互相交接 |
@@ -44,22 +44,25 @@
 
 ## 小应用
 
-agent 写一段脚本，App 用系统原生控件显示：有的拿来看（指标、图表、表格、图片），有的拿来用（计算器、待办、表单）。
+agent 写一段普通的 SwiftUI，手机上的 App 直接把它运行起来：有的拿来看，有的拿来用。1.0.0 起整个重做，以前是 JavaScript 脚本加一套固定组件。
 
-- 工具有六个：`make` 做一个，由模型直接调用，所以人在 App 里看着它边写边画；它的说明约 9,000 个字符，随每次请求发给模型。其余的在 codemode 里，用到才读：`guide` 读怎么写，`edit` 改其中几处，`rewrite` 整个重写，`change` 改数据和图片，`look` 看现在的数据、手机上的画面和上报的错误。
-- 组件是固定的一套（`live.ts` 的 `COMPONENTS`）：指标、图表、表格、图片、列表、按钮、开关、滑杆、分段、菜单、输入框、日期、仪表等。脚本只说用哪个、放什么，颜色、字号、间距、玻璃和动画都由 App 决定。
-- 脚本在没有网络、没有文件、没有定时器的环境里运行，只能读写自己这个小应用的数据。保存前先在服务器上试一遍：空的、有数据的、每个控件都点一次；手机上放不下、太挤、重点太多的也算错（`design.ts`）。有错就退回给 agent 改，不会保存。
+- 工具有五个。`guide` 给出写法和设计规则，做之前读一次。`make` 做一个。这两个由模型直接调用，所以人在 App 里看着它边写边画。其余的在 codemode 里：`edit` 改代码，`change` 改数据，`look` 看现在的数据、手机上的画面和报错。
+- 给 agent 的话全在 `instructions.ts`。每次请求都带的不到 1,300 个字符，写法和设计规则不到 8,000 个，用 `guide` 才读。只说会写 SwiftUI 也猜不到的事：数据怎么存、怎么联网、哪些用不了、怎样才好看。没有现成版式，也没有能照抄的例子。
+- 能用 SwiftUI 和 Charts 里常见的那些：版面、动画、手势、渐变、画布、图表、导航、弹窗、列表。没有 UIKit、文件、网络请求、地图、相册、通知、继承、actor 和宏。
+- **保存前先在服务器上检查一遍**：语法、类型、名字、有没有用到没有的东西，错在哪一行。检查用的是和手机上同一个解释器，编成了 `vendor/interpcheck.wasm.br`；它只检查，不运行代码。有错就退回给 agent，不会保存。
+- 数据写成 `@Shared` 的，存在服务器上，人和 agent 共用；写成 `@Local` 的只留在那台手机上；`@Source` 是从网上读来的，不能改。
+- 改动一处一处地说（哪一行的哪一项变成什么），所以两个人同时改不会互相盖掉。改代码不丢数据。留最近 50 个版本，可以恢复。
 - 图片取自会话里的文件，压小后另存一份，原文件删了也还在；一个小应用最多 40 张。
 - 有人在 App 里正看着小应用时，`look` 会带上手机上的画面。画面只在内存里，不落盘。
-- 数据存在服务器上，人和 agent 共用。改小应用不丢数据：新版本只能加字段，不能删字段或改类型。留最近 50 个版本，可以恢复。
+- **联网全部由手机直接去连，服务器不代发。** 手机够得着的都行，包括家里的 `192.168.…`；离开家就连不上，除非手机自己连着 VPN。手机把最近读到的内容告诉服务器，agent 才看得到；没人打开时不读。
+- 每个地址都要人先在 App 里同意，agent 不能替人同意；地址、方法或参数变了要重新同意。密钥由人在 App 里填，只存在那台手机的钥匙串里，服务器和 agent 都没有。命令只有人点了才发，不自动重发；GET 只是查东西，不用点。网址里可以带小应用自己的变量，变了就重新读；命令也能把答复交给代码用。
 - 小应用属于会话，会话删除时一起删；在 App 里点“保存小应用”以后就留在 Pi Roam 里，和会话无关。
-- agent 按内容自己搭页面（0.8.0 起）：封面、照片、时间线、倒计时、翻页、地图这些零件随意组合。说明只教怎么判断，不给能整页照抄的例子。十款设计好的整页（`guides.ts` 的 `LAYOUTS`）还在，人点名要或者内容正好就是它时才用。怎么写用 `guide` 读到才算。App 要一起更新，旧 App 上新零件的位置会写“更新 App 后能看到这部分”。
-- **发布过的表不能原地改**：列、键和 `json` 列里的结构都算。结构变了就用 `evolveTable` 加一版，旧的留着；否则更新后服务起不来（0.7.0 就这样，0.7.1 修好）。`test/miniapps-upgrade.test.ts` 用真服务器打开旧版本留下的数据，每次改了存储就把上一个发布的提交加进去。
-- 小应用可以联网（0.7.0 起）：由服务器去连，读数据或发命令。**每个地址都要人先在 App 里同意**，agent 不能替人同意；地址、方法或参数变了要重新同意。密钥由人在 App 里填，存进 Pi Roam 的保险库，agent 和手机都读不到。始终不连服务器自己（`localhost`）和云服务商的元数据地址，也不跟着跳转去别的网站。命令只有人点了才发，不自动重发。
-- 只有 App 能显示和操作；Pi Roam 网页上只列出数据。
+- 只有 App 能显示和操作；Pi Roam 网页上只列出数据。App 要一起更新。
+- 1.0.0 以前的小应用用不了了，也没有迁移；数据还在旧表里，没有删。
+- **发布过的表不能原地改**：列、键和 `json` 列里的结构都算。结构变了就用 `evolveTable` 加一版，或者像 1.0.0 那样换新表名，旧的留着；否则更新后服务起不来（0.7.0 就这样，0.7.1 修好）。`test/miniapps-upgrade.test.ts` 用真服务器打开旧版本留下的数据，每次改了存储就把上一个发布的提交加进去。
 - 不想要时，在 App 的“设置 › 插件”里关掉，或者在 Pi Roam 网页的 Settings › Agent tools 里按项目、按会话关。一个开关管全部工具；从下一次请求起 agent 就看不到它们，已有的小应用还在。
 
-以前叫“卡片”（`shanhai.cards`，工具 `shanhai__cards__card__…`）。0.5.0 起插件、工具和说明都改名，agent 看到的是 mini app；没有做兼容，旧卡片不再显示，App 也要一起更新。
+`vendor/interpcheck.wasm.br` 由解释器仓库 `pi-roam-interpreter` 编出来：在那边跑 `scripts/check.sh to ../pi-roam-plugins/plugins/miniapps/vendor/interpcheck.wasm.br`。手机上的解释器变了，它要一起换，不然服务器说行的手机上跑不了。
 
 ## 更多提问方式
 
@@ -162,7 +165,7 @@ PLAYWRIGHT=<playwright-core 的文件夹> npm test   # 多测一遍共用浏览�
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
-`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`；生图模型的 `Choice` 对应 `bridge/images.ts`。共用浏览器的 `contract.ts` 和 `plugin.ts` 在 App 的 `bridge/browser/` 里各有一份一模一样的，改了要复制过去，再改 `RoamCore/Browser.swift`。小应用的 `plugin.ts`、`messages.ts`、`live.ts`、`data.ts` 和 `runtime.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；小应用的组件变了，再改 `Design/CardParts.swift`；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
+`contract.ts` 里的 `About`、`Sandbox`、`Key`、`Starts` 是给 App 用的，改了要同时改 App 的 `bridge/sandboxes.ts`；生图模型的 `Choice` 对应 `bridge/images.ts`。共用浏览器的 `contract.ts` 和 `plugin.ts` 在 App 的 `bridge/browser/` 里各有一份一模一样的，改了要复制过去，再改 `RoamCore/Browser.swift`。小应用的 `plugin.ts`、`messages.ts` 和 `live.ts` 在 App 的 `bridge/miniapps/` 里各有一份一模一样的，白板的 `contract.ts`、`plugin.ts` 和 `messages.ts` 在 `bridge/whiteboard/` 里也是：Pi Roam 按整份契约的指纹认，差一个字段就连不上，改了要一起复制过去；白板的元素变了，再改 `RoamCore/Whiteboard.swift`。
 
 `plugins/whiteboard/layout.ts` 只做计算：排版、跟随、找问题，不碰存储。
 
