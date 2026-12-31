@@ -10,6 +10,7 @@
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
 | [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型；另带一个[临时补丁](#临时补丁大图先变轻)，免得大图报 413 |
 | [`plugins/browser`](plugins/browser) | 共用浏览器：人和 agent 共用一个 [Kernel](https://www.kernel.sh) 云浏览器，随时可以互相交接 |
+| [`plugins/questions`](plugins/questions) | 更多提问方式：agent 可以让人一次选几项，或者带着一两句建议请人写回答 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
 
@@ -59,6 +60,16 @@ agent 写一段脚本，App 用系统原生控件显示：有的拿来看（指�
 - 不想要时，在 App 的“设置 › 插件”里关掉，或者在 Pi Roam 网页的 Settings › Agent tools 里按项目、按会话关。一个开关管全部工具；从下一次请求起 agent 就看不到它们，已有的小应用还在。
 
 以前叫“卡片”（`shanhai.cards`，工具 `shanhai__cards__card__…`）。0.5.0 起插件、工具和说明都改名，agent 看到的是 mini app；没有做兼容，旧卡片不再显示，App 也要一起更新。
+
+## 更多提问方式
+
+Pi Roam 自带的提问只有一个文字答案：选一项，或者自己写。这个插件另加两种，不改原来的：
+
+- `several` 从 2 到 20 项里选几项，可以规定最少和最多几项。`write` 请人写一段回答，可以附一两句建议，点了填进去还能改。
+- 问完那次调用就睡着等，人答了直接拿到结果；人拒绝、过期、撤回也会告诉 agent，不会当成答案。人把 agent 停下时，还没答的提问一起撤回。
+- 提交的是选项的编号，服务器再核对一遍：不能重复，不能选题外的，个数要对。
+- 新版 App 有专门的界面；旧 App 会提示去 Pi Roam 的网页，网页上有简单的表单。
+- 不想要时，和其他工具一样在“设置 › 插件”或 Settings › Agent tools 里关掉。
 
 ## 访问内网
 

@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "shanhai.questions",
+	"version": "0.1.0",
+	"title": "More questions",
+	"description": "Agents ask what Pi Roam's own question can't: to pick several of a list, and to write an answer with a few suggestions to begin from. Answered in the iPhone app, or on the page.",
+	"icon": "checklist",
+	"requires": ["pi.harness"]
+}
