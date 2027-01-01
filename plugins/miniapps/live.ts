@@ -139,5 +139,5 @@ export type AppId = IdOf<typeof LiveApp>;
 export const AppId = str<AppId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 export const AboutApps = miniapps.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
