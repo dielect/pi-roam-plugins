@@ -7,7 +7,7 @@ import { miniapps } from "./plugin.ts";
 
 const Of = obj({ app: AppId }), By = { app: AppId, author: CallerOf };
 export const LiveApps = miniapps.local("live", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		now: queries(Now, { of: Of }),

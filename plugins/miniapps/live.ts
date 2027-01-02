@@ -40,23 +40,34 @@ export type Survey = Static<typeof Survey>;
 
 // MARK: The network. The phone asks for all of it itself, and keeps the secrets; nothing of either comes by here.
 
-/** How a request is signed: with a secret the person types in the app, by its name. A bearer token, or in this header or query. */
-const Secret = union([str({ min: 1, max: 40 }), obj({ name: str({ min: 1, max: 40 }), header: opt(str({ min: 1, max: 60 })), prefix: opt(str({ max: 20 })), query: opt(str({ min: 1, max: 60 })) })]);
-const Url = str({ min: 8, max: 2000 }), Headers = opt(map(str({ max: 300 }))), Seconds = int({ min: 2, max: 86400 });
-/** Read as somebody opens the mini app, after each command, and every so many seconds while they look at it. */
-export const Source = obj({ url: Url, title: opt(str({ max: 40 })), every: opt(Seconds), secret: opt(Secret), headers: Headers });
+const Signed = { name: str({ min: 1, max: 40 }), header: opt(str({ min: 1, max: 60 })), prefix: opt(str({ max: 20 })), query: opt(str({ min: 1, max: 60 })) };
+/**
+ * How a request is signed: with a secret the person types in the app, by its name. A bearer token, or in this header or
+ * query; where a text that is sent has `{secret}`, there alone. For MQTT it is the password of `user`.
+ */
+const Secret = union([str({ min: 1, max: 40 }), obj({ ...Signed, user: opt(str({ min: 1, max: 100 })) })]);
+const Url = str({ min: 8, max: 2000 }), Headers = opt(map(str({ max: 300 }))), Seconds = int({ min: 2, max: 86400 }), Text = str({ min: 1, max: 4000 }), Texts = union([Text, arr(Text, { min: 1, max: 5 })]);
+/**
+ * Read as somebody opens the mini app, after each command, and every so many seconds while they look at it. What comes by
+ * ws:// and mqtt:// is heard as it comes. `send`: said once a WebSocket is open, and what a UDP device is asked with.
+ */
+export const Source = obj({ url: Url, title: opt(str({ max: 40 })), every: opt(Seconds), secret: opt(Secret), headers: Headers, send: opt(Texts) });
 export type Source = Static<typeof Source>;
 /** What a person's tap may send. Only `params` differ from one time to the next, and only as they say. */
 const Param = union([lit("text"), lit("number"), lit("bool"), arr(union([str({ max: 200 }), num(), bool()]), { min: 1, max: 50 }), obj({ min: num(), max: num() })]);
-export const Command = obj({ title: str({ min: 1, max: 40 }), method: oneOf("GET", "POST", "PUT", "PATCH", "DELETE"), url: Url, params: opt(map(Param)), body: opt(oneOf("json", "form", "none")), secret: opt(Secret), headers: Headers, careful: opt(bool()) });
+const Told = { title: str({ min: 1, max: 40 }), url: Url, params: opt(map(Param)), body: opt(oneOf("json", "form", "none")), headers: Headers, careful: opt(bool()) };
+/** SEND: one message by ws://, mqtt:// or udp://, `text` with its params in it. `send`: said before it, to sign in. */
+export const Command = obj({ ...Told, method: oneOf("GET", "POST", "PUT", "PATCH", "DELETE", "SEND"), secret: opt(Secret), text: opt(Text), send: opt(Texts) });
 export type Command = Static<typeof Command>;
 export const Net = obj({ sources: opt(map(Source)), commands: opt(map(Command)) });
 export type Net = Static<typeof Net>;
 /** What one address is asked for, as a person is to allow it. `print`: another as soon as anything of it is. `near`: in a network at home. */
 export const Asked = obj({
 	origin: str(), print: str(), near: bool(), allowed: bool(),
-	reads: arr(obj({ name: str(), title: str(), url: str(), every: int() })),
-	sends: arr(obj({ name: str(), title: str(), method: str(), url: str(), params: str(), careful: bool() })),
+	/** `send`: what is said there as it is read. */
+	reads: arr(obj({ name: str(), title: str(), url: str(), every: int(), send: opt(arr(str())) })),
+	/** `text`: the message, of a SEND that has one. */
+	sends: arr(obj({ name: str(), title: str(), method: str(), url: str(), params: str(), careful: bool(), text: opt(str()), send: opt(arr(str())) })),
 	/** Their names. */
 	secrets: arr(str()),
 });
@@ -67,6 +78,19 @@ export type Reading = Static<typeof Reading>;
 export const Links = obj({ net: Net, asks: arr(Asked) });
 export type Links = Static<typeof Links>;
 
+/** As it was up to 1.1, where all was HTTP. Never changed: an app of then answers to just this. */
+const OldSecret = union([str({ min: 1, max: 40 }), obj(Signed)]);
+const OldNet = obj({
+	sources: opt(map(obj({ url: Url, title: opt(str({ max: 40 })), every: opt(Seconds), secret: opt(OldSecret), headers: Headers }))),
+	commands: opt(map(obj({ ...Told, method: oneOf("GET", "POST", "PUT", "PATCH", "DELETE"), secret: opt(OldSecret) }))),
+});
+const OldAsked = obj({
+	origin: str(), print: str(), near: bool(), allowed: bool(),
+	reads: arr(obj({ name: str(), title: str(), url: str(), every: int() })),
+	sends: arr(obj({ name: str(), title: str(), method: str(), url: str(), params: str(), careful: bool() })),
+	secrets: arr(str()),
+});
+
 // MARK: The mini app
 
 /**
@@ -75,7 +99,8 @@ export type Links = Static<typeof Links>;
  */
 export const Now = obj({ version: int(), rev: int(), title: str(), icon: str(), source: str(), values: map(unknown()), took: arr(str()) });
 export type Now = Static<typeof Now>;
-export const Definition = obj({ source: str({ min: 1, max: MOST.source }), title: str({ min: 1, max: 60 }), icon: str({ max: 60 }), survey: Survey, net: opt(Net) });
+const Written = { source: str({ min: 1, max: MOST.source }), title: str({ min: 1, max: 60 }), icon: str({ max: 60 }), survey: Survey };
+export const Definition = obj({ ...Written, net: opt(Net) });
 export type Definition = Static<typeof Definition>;
 /** What went wrong with a version where somebody used it. */
 export const Fault = obj({ version: int(), text: str({ max: 1000 }) });
@@ -91,8 +116,9 @@ export type PictureAbout = Static<typeof PictureAbout>;
 export const Picture = obj({ id: Name, type: str({ max: 40 }), width: int(), height: int(), data: Base64 });
 export type Picture = Static<typeof Picture>;
 
-/** Versions 1 and 2 were JavaScript, and nothing of them goes on. */
-export const LiveApp = miniapps.thing("miniapp", {
+const Whole = { now: Now, survey: Survey, reads: arr(Reading), pictures: arr(PictureAbout) };
+/** Versions 1 and 2 were JavaScript, and nothing of them goes on. This one is for the app and the plugin of 1.0 and 1.1. */
+export const LiveApp3 = miniapps.thing("miniapp", {
 	version: 3,
 	make: { atLeast: editor },
 	state: {
@@ -100,17 +126,17 @@ export const LiveApp = miniapps.thing("miniapp", {
 		/** Without what they show, which is read one at a time. */
 		pictures: listOf(PictureAbout),
 		/** What it asks of addresses, and what of it is allowed. */
-		links: Links,
+		links: obj({ net: OldNet, asks: arr(OldAsked) }),
 	},
 	methods: {
 		/** The next version. What is there of the data stays. */
-		writeVersion: method(Definition, obj({ version: int() })),
+		writeVersion: method(obj({ ...Written, net: opt(OldNet) }), obj({ version: int() })),
 		/**
 		 * All of them, or none. `id`: the same again is not twice. `sure`: a row that is gone is a mistake, where for a person
 		 * somebody else was just quicker. `ids`: of the rows that came, in their order.
 		 */
 		apply: method(obj({ edits: arr(Edit, { min: 1, max: MOST.perCall }), id: opt(str({ max: 80 })), sure: opt(bool()) }), obj({ rev: int(), ids: arr(unknown()) })),
-		readAll: method(undefined, obj({ now: Now, survey: Survey, net: Net, reads: arr(Reading), pictures: arr(PictureAbout) })),
+		readAll: method(undefined, obj({ ...Whole, net: OldNet })),
 		versions: method(undefined, arr(obj({ version: int(), title: str(), at: EpochMs }))),
 		/** Back to how it was written then, as a version of its own; the data stays. */
 		restore: method(obj({ version: int() }), obj({ version: int() })),
@@ -134,10 +160,12 @@ export const LiveApp = miniapps.thing("miniapp", {
 	},
 	input: obj({}),
 });
+/** Its network is more than HTTP. */
+export const LiveApp = LiveApp3.evolve((e) => e.state("links", Links).args("writeVersion", Definition).result("readAll", obj({ ...Whole, net: Net })));
 export const LiveAppView = miniapps.view("miniapp");
 export type AppId = IdOf<typeof LiveApp>;
 export const AppId = str<AppId>();
 
 /** Which version runs, so the app knows what it can ask of it. For people alone. */
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 export const AboutApps = miniapps.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });

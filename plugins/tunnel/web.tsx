@@ -12,6 +12,6 @@ export default defineFacet((_host, self) => {
 		switches: SWITCHES,
 		note: messages.message("toolsNote"),
 		hiddenLine: messages.message("toolsHidden"),
-		labels: { status: { label: messages.message("toolStatus") }, scan: { label: messages.message("toolScan") }, ping: { label: messages.message("toolPing") }, connect: { label: messages.message("toolConnect") }, proxy: { label: messages.message("toolProxy") } },
+		labels: { status: { label: messages.message("toolStatus") }, scan: { label: messages.message("toolScan") }, ping: { label: messages.message("toolPing") }, run: { label: messages.message("toolRun") }, connect: { label: messages.message("toolConnect") }, proxy: { label: messages.message("toolProxy") } },
 	});
 });

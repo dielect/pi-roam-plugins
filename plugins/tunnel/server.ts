@@ -7,8 +7,8 @@ import { About, Doors, type Found, LanKind, SWITCHES, VERSION, type Why } from "
 import { Entries, Phones, Refusal } from "./entries.ts";
 import { tunnel } from "./plugin.ts";
 
-/** What was switched off stays off; the tools that came with the second version are on. */
-const Switches = tunnel.thingValue(LanKind, "switches", { ...switchesValue(SWITCHES), version: 2, migrate: (old) => old as never });
+/** What was switched off stays off; the tools that came with a later version are on. */
+const Switches = tunnel.thingValue(LanKind, "switches", { ...switchesValue(SWITCHES), version: 3, migrate: (old) => old as never });
 /** How often it is looked at whether those who write in a session are still the same, in ms, while it has entries. */
 const LOOKS = 5000;
 type Context = Ctx<PiRoamPrincipal>;
@@ -119,6 +119,12 @@ export default defineFacet((host) => {
 				throw error;
 			}
 		};
+		/** The person took their time: it may be another's session by now, and nobody else is told what is at home. */
+		const same = async (all: Entries, machine: string, ctx: Context) => {
+			const now = await entries(machine, ctx);
+			// Gone just after it answered is not the same as never there: what was asked for has been done.
+			if (now !== all) throw new Refusal(now instanceof Entries || now.why === "off" ? "dropped" : now.why);
+		};
 		const network = () => phones.of(sessions.get(session)?.person ?? "")?.network ?? "";
 		return {
 			status: async ({ machine }, ctx) => {
@@ -129,14 +135,17 @@ export default defineFacet((host) => {
 			},
 			scan: async ({ machine, range }, ctx) => attempt(machine, ctx, { range: "", devices: [] as Found[] }, async (all) => {
 				const { range: searched, found } = await all.ask("scan", range === undefined ? {} : { range }, ctx.abortSignal);
-				// The person took their time: it may be another's session by now.
-				const now = await entries(machine, ctx);
-				if (now !== all) throw new Refusal(now instanceof Entries ? "dropped" : now.why);
+				await same(all, machine, ctx);
 				return { range: searched, devices: found };
 			}),
 			ping: async ({ machine, host, count }, ctx) => attempt(machine, ctx, { sent: 0, times: [] as number[] }, async (all) => {
 				const { sent, times } = await all.ask("echo", { host, count }, ctx.abortSignal);
 				return { sent, times };
+			}),
+			run: async ({ machine, env, ...what }, ctx) => attempt(machine, ctx, { code: 0, out: "", err: "", late: false, cut: false, blocked: [] as string[], ms: 0 }, async (all) => {
+				const ran = await all.ask("run", { ...what, env: env ?? {} }, ctx.abortSignal);
+				await same(all, machine, ctx);
+				return ran;
 			}),
 			connect: async ({ machine, ...to }, ctx) => {
 				const done = await attempt(machine, ctx, { port: 0 }, async (all) => ({ port: await all.connect(to) }));

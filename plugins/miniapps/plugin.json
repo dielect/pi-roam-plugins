@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "shanhai.miniapps",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"title": "Mini apps",
 	"description": "Agents write mini apps in SwiftUI, which the iPhone app runs: something to look at, or small tools that people use and keep.",
 	"icon": "monitoring",

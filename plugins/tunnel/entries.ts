@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
-import type { Found, Target, Why } from "./contract.ts";
+import type { Found, Ran, Target, Why } from "./contract.ts";
 import { negotiate, type Names } from "./socks.ts";
 
 /** As much of a `ws` socket as is used here: its types don't come with Pi Roam. */
@@ -20,8 +20,6 @@ export type WebSocket = {
 	terminate(): void;
 };
 type Line = WebSocket;
-/** What a phone says of a question that needs no line. */
-export type Told = { readonly sent: number; readonly times: number[]; readonly range: string; readonly found: Found[] };
 type Asked = { signIn: unknown; take: (line: Line) => void; refuse: (why: Why) => void };
 /** What the phone shows of whoever wants the line. */
 export type Asker = { readonly session: string; readonly title: string };
@@ -31,10 +29,10 @@ const seconds = (name: string, usual: number) => Number(process.env[name] ?? usu
 /** The phone asks every 5 s; one that lost its network never says goodbye. */
 const SILENCE = 15_000, ANSWERS = 15_000, SPARE = 10_000;
 const TCP_IDLE = seconds("TUNNEL_TCP_IDLE", 600), UDP_IDLE = seconds("TUNNEL_UDP_IDLE", 60);
-/** The person has a minute to say yes, and then it takes some seconds; an echo is there or not. */
-const SEARCH = 100_000, ECHO = 12_000;
+/** The person has a minute to say yes, and then it takes some seconds, on top of those a command has; an echo is there or not. */
+const ASKS = 100_000, ECHO = 12_000;
 const LONGEST = 24 * 60 * 60 * 1000;
-const SAID: readonly Why[] = ["rule", "refused", "timeout", "unreachable", "denied", "silent", "busy"];
+const SAID: readonly Why[] = ["rule", "refused", "timeout", "unreachable", "denied", "silent", "busy", "broken"];
 
 export class Refusal extends Error {
 	readonly why: Why;
@@ -43,17 +41,35 @@ export class Refusal extends Error {
 		this.why = why;
 	}
 }
+const list = (all: unknown, most: number): any[] => (Array.isArray(all) ? all.slice(0, most) : []);
+const whole = (one: unknown) => (Number.isSafeInteger(Math.trunc(Number(one))) ? Math.trunc(Number(one)) : 0);
+const numbers = (all: unknown, most: number) => list(all, most).map(Number).filter(Number.isFinite);
+const texts = (all: unknown) => list(all, 20).map((one) => String(one).replace(/[\p{Cc}\p{Cf}]+/gu, " ").slice(0, 80));
+const OUT = 64_000, ERR = 16_000;
+/** Of several lines. Cut here, it may end within a pair of surrogates. */
+const prose = (one: unknown, most: number) => String(one ?? "").slice(0, most).toWellFormed().replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
 /** Whatever a phone sends, an agent gets this much and nothing else. */
-function told(said: any): Told {
-	const list = (all: unknown, most: number): any[] => (Array.isArray(all) ? all.slice(0, most) : []);
-	const texts = (all: unknown) => list(all, 20).map((one) => String(one).replace(/[\p{Cc}\p{Cf}]+/gu, " ").slice(0, 80)), numbers = (all: unknown, most: number) => list(all, most).map(Number).filter(Number.isFinite);
-	return {
-		sent: Math.trunc(Number(said.sent)) || 0,
-		times: numbers(said.times, 10),
+const CLEAN = {
+	echo: (said: any) => ({ sent: whole(said.sent), times: numbers(said.times, 10) }),
+	scan: (said: any) => ({
 		range: String(said.range ?? "").slice(0, 60),
-		found: list(said.found, 1024).map((one) => ({ host: String(one?.host).slice(0, 15), ports: numbers(one?.ports, 100).map(Math.trunc), names: texts(one?.names), services: texts(one?.services), router: one?.router === true })),
-	};
-}
+		found: list(said.found, 1024).map((one): Found => ({ host: String(one?.host).slice(0, 15), ports: numbers(one?.ports, 100).map(Math.trunc), names: texts(one?.names), services: texts(one?.services), router: one?.router === true })),
+	}),
+	run: (said: any): Ran => ({
+		code: whole(said.code),
+		out: prose(said.out, OUT),
+		err: prose(said.err, ERR),
+		late: said.late === true,
+		// The phone may count characters otherwise than here.
+		cut: said.cut === true || String(said.out ?? "").length > OUT || String(said.err ?? "").length > ERR,
+		blocked: texts(said.blocked),
+		ms: whole(said.ms),
+	}),
+};
+type Question = keyof typeof CLEAN;
+type What = { readonly seconds?: number; readonly [more: string]: unknown };
+/** What a phone says of a question that needs no line. */
+type Told<Q extends Question> = ReturnType<(typeof CLEAN)[Q]>;
 const whyOf = (error: unknown): Why => (error instanceof Refusal ? error.why : "dropped");
 
 /** One person's phone, and the lines asked of it. */
@@ -65,7 +81,7 @@ export class Phone {
 	can: readonly unknown[] = [];
 	readonly #socket: WebSocket;
 	readonly #asked = new Map<string, Asked>();
-	readonly #questions = new Map<string, { tell: (what: Told) => void; refuse: (why: Why) => void }>();
+	readonly #questions = new Map<string, { tell: (said: unknown) => void; refuse: (why: Why) => void }>();
 	readonly #lines = new Set<Line>();
 	#left = false;
 
@@ -96,11 +112,11 @@ export class Phone {
 	}
 
 	done(id: string, said: unknown): void {
-		this.#questions.get(id)?.tell(told(said));
+		this.#questions.get(id)?.tell(said);
 	}
 
 	/** Asks what takes no line. `gone`: whoever wanted to know left, and the person is not asked any more. */
-	ask(type: "echo" | "scan", what: object, by: Asker, gone?: AbortSignal): Promise<Told> {
+	ask<Q extends Question>(type: Q, what: What, by: Asker, gone?: AbortSignal): Promise<Told<Q>> {
 		return new Promise((resolve, reject) => {
 			if (!this.can.includes(type)) return reject(new Refusal("old"));
 			const id = randomUUID();
@@ -118,10 +134,10 @@ export class Phone {
 				this.say({ type: "drop", id });
 				over();
 				reject(new Refusal("timeout"));
-			}, type === "scan" ? SEARCH : ECHO);
+			}, type === "echo" ? ECHO : ASKS + (what.seconds ?? 0) * 1000);
 			if (gone?.aborted === true) return left();
 			gone?.addEventListener("abort", left);
-			this.#questions.set(id, { tell: (what) => (over(), resolve(what)), refuse: (why) => (over(), reject(new Refusal(why))) });
+			this.#questions.set(id, { tell: (said) => (over(), resolve(CLEAN[type](said) as Told<Q>)), refuse: (why) => (over(), reject(new Refusal(why))) });
 			this.say({ type, id, ...what, ...by });
 		});
 	}
@@ -251,7 +267,7 @@ export class Entries {
 		[this.person, this.#by, this.#phone] = [person, by, phone];
 	}
 
-	ask(type: "echo" | "scan", what: object, gone?: AbortSignal): Promise<Told> {
+	ask<Q extends Question>(type: Q, what: What, gone?: AbortSignal): Promise<Told<Q>> {
 		const phone = this.#phone();
 		return phone === undefined ? Promise.reject(new Refusal("off")) : phone.ask(type, what, this.#by, gone);
 	}

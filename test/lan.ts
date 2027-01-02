@@ -7,7 +7,7 @@ import { WebSocket } from "@earendil-works/pi-roam/v1/server";
 export const after = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Does what the app's `Tunnel.swift` does. `places`: which port of this computer is "192.168.1.1:80". */
-export async function phone(port: number, token: string, places: Record<string, number>, { network = "home", left = 60_000, plugin = "shanhai.tunnel", can = ["echo", "scan"], answers = undefined as ((said: any) => object | undefined) | undefined } = {}) {
+export async function phone(port: number, token: string, places: Record<string, number>, { network = "home", left = 60_000, plugin = "shanhai.tunnel", can = ["echo", "scan", "run"], answers = undefined as ((said: any) => object | undefined) | undefined } = {}) {
 	const at = `ws://127.0.0.1:${port}/x/${plugin}`, headers = { authorization: `Bearer ${token}` };
 	const control: any = new WebSocket(`${at}/control`, { headers }), asked: any[] = [], lines = new Set<any>();
 	let code: number | undefined;
@@ -20,7 +20,7 @@ export async function phone(port: number, token: string, places: Record<string, 
 	control.on("message", (data: Buffer) => {
 		const said = JSON.parse(String(data));
 		if (said.type === "pong") return ready();
-		if (said.type === "echo" || said.type === "scan" || said.type === "drop") {
+		if (said.type === "echo" || said.type === "scan" || said.type === "run" || said.type === "drop") {
 			asked.push(said);
 			const answer = answers?.(said);
 			return void (answer !== undefined && say({ type: "done", id: said.id, ...answer }));

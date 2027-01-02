@@ -3,12 +3,18 @@ import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { MiniAppsKind, SWITCHES } from "./contract.ts";
-import { AboutApps, type AppId, type Fault, LiveApp, MOST, type Now, type Screen, VERSION } from "./live.ts";
+import { AboutApps, type AppId, type Fault, LiveApp, MOST, type Net, type Now, type Screen, VERSION } from "./live.ts";
+import { isHttp } from "./net.ts";
 import { miniapps } from "./plugin.ts";
 import { LiveApps, serveLiveApps } from "./store.ts";
 
 const Switches = miniapps.thingValue(MiniAppsKind, "switches", { ...switchesValue(SWITCHES), version: 1 });
 const NONE: Now = { version: 0, rev: 0, title: "", icon: "", source: "", values: {}, took: [] };
+/** What an app of before 1.2 can do of it: it would ask any address by HTTP. */
+const older = ({ sources = {}, commands = {} }: Net): any => {
+	const http = <T extends { readonly url: string }>(all: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(all).filter(([, { url }]) => isHttp(url)));
+	return { sources: http(sources), commands: http(commands) };
+};
 
 export default defineFacet((host) => {
 	serveToolSwitches(host, MiniAppsKind, SWITCHES, Switches);
@@ -20,6 +26,12 @@ export default defineFacet((host) => {
 	/** What the app last saw of each: how it looks, and what went wrong. It goes when this server stops. */
 	const screens = new Map<AppId, Screen>(), faults = new Map<AppId, Fault[]>();
 	thingServer(host, LiveApp, {
+		accepts: {
+			3: {
+				state: { links: ({ net, asks }) => ({ net: older(net), asks: asks.filter(({ origin }) => isHttp(origin)) }) },
+				methods: { writeVersion: { args: (old) => old }, readAll: { result: (now) => ({ ...now, net: older(now.net) }) } },
+			},
+		},
 		implement: ({ thing: app, caller, self }) => {
 			const store = self.get(LiveApps, {}), about = self.liveQuery(store.now.of, { app }, { first: 1 }), links = self.liveQuery(store.links.of, { app }, { first: 1 });
 			const now = async (ctx: any): Promise<Now> => (await store.now.of.page({ app }, 1, ctx)).items[0] ?? NONE;

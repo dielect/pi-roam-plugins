@@ -8,6 +8,7 @@ export const messages = tunnel.messages({
 		toolStatus: "See whether a phone is there",
 		toolScan: "Look for devices, each time you allow it on the phone",
 		toolPing: "Ping a device",
+		toolRun: "Run a command on the phone itself",
 		toolConnect: "Connect to a device",
 		toolProxy: "Open its web pages",
 	},
