@@ -1,12 +1,14 @@
 // The secrets plugin in a real Pi Roam: what an agent can do with a secret, and that its value is nowhere else.
 // After pi-roam-secrets-vault (MIT, Copyright (c) 2026 Vikash Loomba), see plugins/vault/LICENSE.
 import assert from "node:assert/strict";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as root, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { About, Values, Vault, VaultKind, VERSION } from "../plugins/vault/contract.ts";
 import { PHONE_RUN } from "../plugins/vault/worker.ts";
 import { phone } from "./lan.ts";
@@ -134,6 +136,43 @@ it("asks, waits over a restart, and goes on with what was saved", TIME, async (t
 	assert.match(await w.ask(request([wanted("a-b"), wanted("A_B")])), /Two of them would be named A_B/);
 	assert.ok(!(await w.sent()).includes(SECRET));
 	assert.deepEqual(await holding(w.t.dataDir, FORMS), []);
+	assert.deepEqual(w.t.errors, []);
+});
+
+// Pi Roam first tries a new version's code with stand-ins for what it asks for. Kept, they have pages without an end, and the server hangs: then this never returns.
+const ROOT = fileURLToPath(new URL("..", import.meta.url)), FIRST = "d522c3e";
+const git = (...words: string[]) => execFileSync("git", words, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+const there = ((): boolean => {
+	try {
+		return git("cat-file", "-t", FIRST).trim() === "commit";
+	} catch {
+		return false;
+	}
+})();
+it("goes on with what was saved when the plugin is updated, from the first version, too", { ...TIME, skip: there ? false : `no ${FIRST} here` }, async (test) => {
+	const place = await mkdtemp(join(tmpdir(), "vault-newer-")), plugin = join(place, "vault");
+	test.after(() => rm(place, { recursive: true, force: true }));
+	await mkdir(plugin);
+	for (const path of git("ls-tree", "-r", "--name-only", FIRST, "plugins/vault").trim().split("\n")) await writeFile(join(place, path.replace("plugins/", "")), git("show", `${FIRST}:${path}`));
+	const w = await start(test, [], plugin);
+	const version = () => w.person(async (ctx) => (await ctx.get(About, {})).version({}, ctx));
+	assert.equal(await version(), "0.1.0");
+	await w.save("TOKEN", SECRET);
+	const updated = async (to: string) => {
+		await wait(async () => {
+			await w.t.apply(root);
+			return (await version()) === to;
+		}, `version ${to}`);
+		assert.ok((await w.shown()).some(({ name }) => name === "TOKEN"));
+		assert.match(await w.call("bash", { command: 'echo "$TOKEN" ok' }), /\[secret:TOKEN\] ok/);
+		await w.save(`AT_${to.replaceAll(".", "_")}`, `one more ${to}`);
+	};
+	await cp(join(ROOT, "plugins/vault"), plugin, { recursive: true });
+	await updated(VERSION);
+	const at = join(plugin, "contract.ts"), now = await readFile(at, "utf8");
+	await writeFile(at, now.replace(`VERSION = "${VERSION}"`, 'VERSION = "9.0.0"'));
+	await updated("9.0.0");
+	assert.deepEqual((await w.shown()).map(({ name }) => name).sort(), ["AT_9_0_0", `AT_${VERSION.replaceAll(".", "_")}`, "TOKEN"].sort());
 	assert.deepEqual(w.t.errors, []);
 });
 

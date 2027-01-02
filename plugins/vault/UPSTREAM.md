@@ -8,6 +8,7 @@ Changed:
 
 - A secret is forgotten in memory only after it was deleted in the store. Before, one whose deletion failed looked deleted and was back after a restart.
 - A session's deletion waits for its secrets, and is tried again. Before, a failure left them for good, and nobody was told. Values that no name has are removed.
+- An update of the plugin no longer hangs the server. Before, the stand-ins with which Pi Roam tries new code were kept as the real store.
 - Base64 is recognized in the middle of something longer, as in a `Basic` header, and base64url, too.
 - Values that expired or were replaced are still hidden, as long as the session's worker runs.
 - A value that Pi Roam's vault couldn't open is tried again each time. Before, only after a restart.

@@ -67,8 +67,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
  * Its model answers a message \`CALL<name json>LLAC\` by calling that tool, \`CODE<js>EDOC\` by running the script, and a
  * result with "Got: " and that result. It writes down everything it is sent.
  */
-export async function start(test: TestContext, extra: readonly string[] = []) {
-	const plugins = [PLUGIN, ...extra];
+export async function start(test: TestContext, extra: readonly string[] = [], plugin = PLUGIN) {
+	const plugins = [plugin, ...extra];
 	const providerDir = await mkdtemp(join(tmpdir(), "vault-provider-"));
 	const folder = ids.folder(await mkdtemp(join(tmpdir(), "vault-work-"))) as FolderPath;
 	test.after(() => Promise.all([providerDir, folder].map((dir) => rm(dir, { recursive: true, force: true }))));

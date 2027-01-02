@@ -113,8 +113,12 @@ export default defineFacet((host) => {
 		serveRequestTypes(self, [Ask]);
 		// It is called again until it works.
 		self.contribute(SessionRemoved, (session, ctx) => engine.forget(sessionOwner(session), ctx));
-		ready.resolve({ secrets: self.get(Secrets, {}), store: self.get(VaultStore, {}), fileVault: self.get(OneThing, { kind: FileVaultKind.name }), globalVault: self.get(OneThing, { kind: VaultKind.name }) });
-		self.open((ctx) => engine.open(ctx), () => engine.close());
+		const refs: Refs = { secrets: self.get(Secrets, {}), store: self.get(VaultStore, {}), fileVault: self.get(OneThing, { kind: FileVaultKind.name }), globalVault: self.get(OneThing, { kind: VaultKind.name }) };
+		self.open(async (ctx) => {
+			// Only here are they real: at an update Pi Roam first runs this function with stand-ins, whose pages never end.
+			ready.resolve(refs);
+			await engine.open(ctx);
+		}, () => engine.close());
 	});
 
 	thingServer(host, VaultKind, {

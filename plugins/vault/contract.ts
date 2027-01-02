@@ -6,7 +6,7 @@ import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { vaultPlugin as plugin } from "./plugin.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 
 /** Which version of the plugin answers. For whoever is signed in. */
 export const About = plugin.remote("about", { version: 1, params: {}, hostAddress: () => Server(), state: {}, methods: { version: method(obj({}), str()) } });
