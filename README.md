@@ -85,13 +85,13 @@ agent 要用密码、令牌时弹出表单，人填的内容直接交给服务�
 - 命令真正运行的那一刻才填进去：`bash` 里是环境变量 `$NAME`，只给提到它的那条命令；写文件、终端、MCP 工具和[访问内网](#访问内网)的 `run` 里写 `{{secret:NAME}}`。`run` 只能放在 `env` 和 `input` 里，放进会显示在手机上的 `command` 会报错。别的工具一律不填，共用浏览器也不填：它会把输入的文字显示出来并存下。
 - 所有工具的结果在交给 agent 之前都会检查一遍，内容换成 `[secret:NAME]`；JSON、网址和 base64 写法也认得，包括夹在 `Basic` 登录头里的。已过期或换掉的（8 个字符以上），只要会话进程没重启就还会隐藏。查不了的时候整段结果都不给。
 - 短于 4 个字符的不收：没法隐藏。
+- 新版 App 有专门的界面，在输入框的位置填写；旧 App 会提示去 Pi Roam 的网页，子任务里的请求也要在网页上填。
 - 会话删除时，它的密钥一起删除；没删成 Pi Roam 会再试。
 
 要知道的风险：
 
 - **防的是不小心，不是存心。** agent 和服务器多半用同一个系统账号，命令里能拿到密钥，就能把它发到别处，或者拆开、反过来写再打印出来。只给它有限权限、能随时作废的令牌。
 - 写进文件的内容就是明文，留在那里。
-- 新版 App 有专门界面之前，要在 Pi Roam 的网页上填写。
 
 由 [pi-roam-secrets-vault](https://github.com/VikashLoomba/pi-roam-secrets-vault) 0.3.0（`f0ee19a`，MIT，© 2026 Vikash Loomba）改来，许可证在 [`plugins/vault/LICENSE`](plugins/vault/LICENSE)。去掉了普通提问和给其他插件用的部分，其余改动见 [`plugins/vault/UPSTREAM.md`](plugins/vault/UPSTREAM.md)。
 
