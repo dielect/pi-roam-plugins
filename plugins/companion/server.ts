@@ -9,7 +9,7 @@ import { companion } from "./plugin.ts";
 import { restingConnection } from "./resting.ts";
 import { serveStarts } from "./starts.ts";
 
-const VERSION = "0.12.0";
+const VERSION = "0.13.0";
 
 export default defineFacet((host) => {
 	host.serve(About, (_params, principal) => {

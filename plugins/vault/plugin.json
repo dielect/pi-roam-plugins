@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "shanhai.vault",
+	"version": "0.1.0",
+	"title": "Secrets",
+	"description": "Agents ask for a password, token or key in a private form, and use it in commands and tools without seeing it.",
+	"icon": "key",
+	"requires": ["pi.secrets", "pi.harness"]
+}

@@ -10,6 +10,7 @@
 | [`plugins/tunnel`](plugins/tunnel) | 访问内网：人在 App 里允许后，agent 经那台手机连接它所在 Wi-Fi 里的设备，比如路由器、NAS |
 | [`plugins/images`](plugins/images) | 生图模型：让 Pi Roam 自带的生图工具用上自己服务器里的模型；另带一个[临时补丁](#临时补丁大图先变轻)，免得大图报 413 |
 | [`plugins/browser`](plugins/browser) | 共用浏览器：人和 agent 共用一个 [Kernel](https://www.kernel.sh) 云浏览器，随时可以互相交接 |
+| [`plugins/vault`](plugins/vault) | 密钥：agent 请人在单独的表单里填密码、令牌，加密保存，用的时候由插件填进命令，agent 看不到内容 |
 | [`plugins/questions`](plugins/questions) | 更多提问方式：agent 可以让人一次选几项，或者带着一两句建议请人写回答 |
 
 加插件：在 `plugins/` 下新建一个文件夹，放自己的 `plugin.json`、`plugin.ts` 和各部分代码。仓库里的插件**一起安装、一起更新**，新加的在更新后默认开启；不想要的可以在 Pi Roam 里单独关掉。所有插件共用根目录的 `package.json`，它要求的 Pi Roam 版本不满足时，整个仓库都不会更新。
@@ -74,6 +75,25 @@ Pi Roam 自带的提问只有一个文字答案：选一项，或者自己写。
 - 提交的是选项的编号，服务器再核对一遍：不能重复，不能选题外的，个数要对。
 - 新版 App 有专门的界面；旧 App 会提示去 Pi Roam 的网页，网页上有简单的表单。
 - 不想要时，和其他工具一样在“设置 › 插件”或 Settings › Agent tools 里关掉。
+
+## 密钥
+
+agent 要用密码、令牌时弹出表单，人填的内容直接交给服务器，用 Pi Roam 自己的保险箱（AES-256-GCM）加密保存。它不进对话、不进提问的回答，也不发给模型。
+
+- agent 有两个工具：`request` 一次请人填一到十项，每项都要说明用途；`list` 看能用哪些名称，看不到内容。
+- 默认只给当前会话用，30 分钟到期，可以改时长。也可以长期存到项目或全局，下级的会话都能用；同名时，会话的优先，其次项目，最后全局。
+- 命令真正运行的那一刻才填进去：`bash` 里是环境变量 `$NAME`，只给提到它的那条命令；写文件、终端、MCP 工具和[访问内网](#访问内网)的 `run` 里写 `{{secret:NAME}}`。`run` 只能放在 `env` 和 `input` 里，放进会显示在手机上的 `command` 会报错。别的工具一律不填，共用浏览器也不填：它会把输入的文字显示出来并存下。
+- 所有工具的结果在交给 agent 之前都会检查一遍，内容换成 `[secret:NAME]`；JSON、网址和 base64 写法也认得，包括夹在 `Basic` 登录头里的。已过期或换掉的（8 个字符以上），只要会话进程没重启就还会隐藏。查不了的时候整段结果都不给。
+- 短于 4 个字符的不收：没法隐藏。
+- 会话删除时，它的密钥一起删除；没删成 Pi Roam 会再试。
+
+要知道的风险：
+
+- **防的是不小心，不是存心。** agent 和服务器多半用同一个系统账号，命令里能拿到密钥，就能把它发到别处，或者拆开、反过来写再打印出来。只给它有限权限、能随时作废的令牌。
+- 写进文件的内容就是明文，留在那里。
+- 新版 App 有专门界面之前，要在 Pi Roam 的网页上填写。
+
+由 [pi-roam-secrets-vault](https://github.com/VikashLoomba/pi-roam-secrets-vault) 0.3.0（`f0ee19a`，MIT，© 2026 Vikash Loomba）改来，许可证在 [`plugins/vault/LICENSE`](plugins/vault/LICENSE)。去掉了普通提问和给其他插件用的部分，其余改动见 [`plugins/vault/UPSTREAM.md`](plugins/vault/UPSTREAM.md)。
 
 ## 访问内网
 
@@ -165,6 +185,7 @@ npm install --no-save --legacy-peer-deps @earendil-works/pi-roam@1.12.0 @types/n
 npm run check
 npm test                                # 对着本机的假 E2B，不要密钥
 PLAYWRIGHT=<playwright-core 的文件夹> npm test   # 多测一遍共用浏览器在真 Chrome 里怎么读、怎么点
+PI_ROAM_BROWSER_TESTS=1 npm test         # 多测一遍密钥的表单和页面，要装了 Chrome
 E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花一点额度，建的沙盒跑完就删
 ```
 
@@ -174,7 +195,7 @@ E2B_REAL=1 E2B_API_KEY=… npm test       # sandbox.test.ts 对真 E2B，会花�
 
 **每次推送都要升版本号。** Pi Roam 按提交判断有没有更新，App 里的「运行版本」只显示 `companion` 的。所以不管改了哪个插件，哪怕只改说明，`companion` 的版本都要一起升，它就是整套插件的版本；改到的插件自己的也要升。没升时 `test/version.test.ts` 会报错。
 
-发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/`、`plugins/tunnel/` 和 `plugins/browser/` 的是 `plugin.json` 和 `contract.ts`。
+发新版时，`plugins/companion/` 下 `plugin.json` 和 `server.ts` 里的 `VERSION` 要一起改；`plugins/whiteboard/` 的是 `plugin.json` 和 `contract.ts`；`plugins/miniapps/` 的是 `plugin.json` 和 `live.ts`；`plugins/images/`、`plugins/tunnel/`、`plugins/browser/` 和 `plugins/vault/` 的是 `plugin.json` 和 `contract.ts`。
 
 ## 许可证
 
